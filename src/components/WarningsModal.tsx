@@ -33,10 +33,12 @@ export default function WarningsModal({ warnings, stats, onClose }: Props) {
           </button>
         </div>
 
-        <div className="grid grid-cols-3 gap-3 border-b border-white/10 px-5 py-3 text-xs">
+        <div className="grid grid-cols-3 gap-2.5 border-b border-white/10 px-5 py-3 text-xs sm:grid-cols-5">
           <Box title="Regiones" read={stats.regionsRead} skipped={stats.regionsSkipped} />
           <Box title="Condominios" read={stats.condosRead} skipped={stats.condosSkipped} />
           <Box title="Prospectos" read={stats.prospectsRead} skipped={stats.prospectsSkipped} />
+          <Box title="Postes" read={stats.polesRead} skipped={stats.polesSkipped} />
+          <Box title="Ductos" read={stats.ductsRead} skipped={stats.ductsSkipped} />
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">

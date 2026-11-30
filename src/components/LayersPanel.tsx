@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
-import { Building2, ChevronDown, Eye, EyeOff, Layers, MapPin, Settings2, Shapes, Star, Type } from 'lucide-react';
+import { Building2, ChevronDown, Eye, EyeOff, Layers, MapPin, Settings2, Shapes, Star, Type, UtilityPole, Waypoints } from 'lucide-react';
 import type { Keywords, TipoInfo } from '../types';
-import { CAT_COLORS } from '../lib/colors';
+import { CAT_COLORS, DUCT_COLOR, POLE_COLOR } from '../lib/colors';
 import { fmt } from '../lib/format';
 import type { Basemap } from './MapView';
 
@@ -25,6 +25,13 @@ interface Props {
   setShowCondos: (v: boolean) => void;
   visibleCondoTipos: Set<string>;
   setVisibleCondoTipos: (s: Set<string>) => void;
+  polesCount: number;
+  showPoles: boolean;
+  setShowPoles: (v: boolean) => void;
+  ductsCount: number;
+  ductsTotalM: number;
+  showDucts: boolean;
+  setShowDucts: (v: boolean) => void;
   basemap: Basemap;
   setBasemap: (b: Basemap) => void;
   keywords: Keywords;
@@ -241,6 +248,37 @@ export default function LayersPanel(p: Props) {
           />
         ))}
       </Section>
+
+      {/* Infraestructura situacional: Postes y Ductos (categoría única por cada uno) */}
+      <div className="space-y-1.5 rounded-xl border border-white/[0.07] bg-white/[0.025] p-3">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Infraestructura</div>
+
+        <div className="flex items-center justify-between gap-2 rounded-lg px-1 py-1">
+          <div className="flex min-w-0 items-center gap-2">
+            <UtilityPole className="h-4 w-4 shrink-0" style={{ color: POLE_COLOR }} />
+            <div className="min-w-0">
+              <div className="text-[13px] font-medium text-slate-200">Postes</div>
+              <div className="text-[11px] text-slate-500">{p.polesCount ? `${fmt(p.polesCount)} cargados` : 'Sin cargar'}</div>
+            </div>
+          </div>
+          <Toggle on={p.showPoles && p.polesCount > 0} onChange={p.setShowPoles} title={p.showPoles ? 'Ocultar postes' : 'Mostrar postes'} />
+        </div>
+
+        <div className="flex items-center justify-between gap-2 rounded-lg px-1 py-1">
+          <div className="flex min-w-0 items-center gap-2">
+            <Waypoints className="h-4 w-4 shrink-0" style={{ color: DUCT_COLOR }} />
+            <div className="min-w-0">
+              <div className="text-[13px] font-medium text-slate-200">Ductos</div>
+              <div className="text-[11px] text-slate-500">
+                {p.ductsCount
+                  ? `${fmt(p.ductsCount)} tramo(s)${p.ductsTotalM > 0 ? ` · ${fmt(Math.round(p.ductsTotalM))} m` : ''}`
+                  : 'Sin cargar'}
+              </div>
+            </div>
+          </div>
+          <Toggle on={p.showDucts && p.ductsCount > 0} onChange={p.setShowDucts} title={p.showDucts ? 'Ocultar ductos' : 'Mostrar ductos'} />
+        </div>
+      </div>
 
       <div className="flex items-center gap-2 px-1 text-[11px] text-slate-600">
         <Layers className="h-3 w-3" /> Renderizado WebGL (MapLibre) · cruce espacial en Web Worker

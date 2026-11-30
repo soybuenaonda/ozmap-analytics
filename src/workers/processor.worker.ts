@@ -1,12 +1,24 @@
 /**
- * Web Worker: parseo de archivos OZMap + cruce espacial (point-in-polygon con índice Flatbush).
+ * Web Worker: parseo de archivos OZMap + cruce espacial (point-in-polygon / line-in-polygon con índice Flatbush).
  * Corre fuera del hilo principal para no congelar la interfaz.
  */
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
 import Flatbush from 'flatbush';
-import type { Condo, Prospect, ProcessResult, Region, WorkerFile, WorkerIn, WorkerOut } from '../types';
-import { normKey, parseColor, parseCoord, parsePolygon, pointInRings, ringsArea, ringsBBox, validLatLng } from '../lib/geo';
+import type { Condo, Duct, Pole, Prospect, ProcessResult, Region, WorkerFile, WorkerIn, WorkerOut } from '../types';
+import {
+  lineBBox,
+  lineIntersectsRings,
+  normKey,
+  parseColor,
+  parseCoord,
+  parseLinePoints,
+  parsePolygon,
+  pointInRings,
+  ringsArea,
+  ringsBBox,
+  validLatLng,
+} from '../lib/geo';
 
 const ctx = self as unknown as {
   postMessage(m: WorkerOut): void;
@@ -121,7 +133,7 @@ function parseRegions(file: WorkerFile, w: Warnings, stats: ProcessResult['stats
   return out;
 }
 
-/* ---------------------------------------------------------------- Hojas Excel */
+/* ---------------------------------------------------------------- Hojas Excel / CSV */
 
 function readSheet(file: WorkerFile, required: string[], label: string): { header: string[]; rows: unknown[][] } {
   if (/\.(csv|txt)$/i.test(file.name)) {
@@ -168,9 +180,9 @@ const LAT = ['latitud', 'lat', 'latitude'];
 const LNG = ['longitud', 'lng', 'lon', 'long', 'longitude'];
 
 function parseProspects(file: WorkerFile, w: Warnings, stats: ProcessResult['stats']): Prospect[] {
-  progress('Leyendo Prospectos (Excel)…', 12, true);
+  progress('Leyendo Prospectos…', 12, true);
   const { header, rows } = readSheet(file, ['latitud', 'longitud'], 'Prospectos');
-  progress('Validando coordenadas de Prospectos…', 40, true);
+  progress('Validando coordenadas de Prospectos…', 32, true);
   const c = {
     name: col(header, ['nombre', 'name']),
     lat: col(header, LAT),
@@ -212,7 +224,7 @@ function parseProspects(file: WorkerFile, w: Warnings, stats: ProcessResult['sta
 }
 
 function parseCondos(file: WorkerFile, w: Warnings, stats: ProcessResult['stats']): Condo[] {
-  progress('Leyendo Condominios…', 50, true);
+  progress('Leyendo Condominios…', 42, true);
   const { header, rows } = readSheet(file, ['latitud', 'longitud'], 'Condominios');
   const c = {
     name: col(header, ['nombre', 'name']),
@@ -268,13 +280,126 @@ function parseCondos(file: WorkerFile, w: Warnings, stats: ProcessResult['stats'
   return out;
 }
 
+function parsePoles(file: WorkerFile, w: Warnings, stats: ProcessResult['stats']): Pole[] {
+  progress('Leyendo Postes…', 48, true);
+  const { header, rows } = readSheet(file, ['latitud', 'longitud'], 'Postes');
+  const c = {
+    name: col(header, ['nombre', 'name']),
+    lat: col(header, LAT),
+    lng: col(header, LNG),
+    tipo: col(header, ['tipo', 'type']),
+    color: col(header, ['color']),
+    cables: col(header, ['cables']),
+    ilum: col(header, ['iluminado']),
+    usado: col(header, ['usado']),
+    licencia: col(header, ['estado de la licencia', 'licencia']),
+    address: col(header, ['direccion', 'address']),
+    tags: col(header, ['etiquetas', 'tags']),
+    reservas: col(header, ['reservas tecnicas (m)', 'reservas tecnicas']),
+    obs: col(header, ['observaciones']),
+    created: col(header, ['creado en', 'fecha de creacion', 'creada en']),
+  };
+  const g = (r: unknown[], i: number) => (i < 0 ? '' : r[i]);
+  const out: Pole[] = [];
+  let badCount = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (!r || r.every((v) => v === '' || v == null)) continue;
+    stats.polesRead++;
+    const ll = validLatLng(parseCoord(g(r, c.lat)), parseCoord(g(r, c.lng)));
+    if (!ll) {
+      stats.polesSkipped++;
+      if (badCount++ < 25) w.push(`Poste "${str(g(r, c.name)) || '(sin nombre)'}" (fila ${i + 2}): coordenadas vacías o inválidas — omitido.`);
+      continue;
+    }
+    out.push({
+      id: out.length,
+      name: str(g(r, c.name)) || `Poste ${out.length + 1}`,
+      tipo: str(g(r, c.tipo)) || 'Poste',
+      color: parseColor(g(r, c.color), '#f59e0b', 1).hex,
+      lat: ll[0],
+      lng: ll[1],
+      cables: str(g(r, c.cables)),
+      iluminado: str(g(r, c.ilum)),
+      usado: str(g(r, c.usado)),
+      licencia: str(g(r, c.licencia)),
+      address: str(g(r, c.address)),
+      tags: str(g(r, c.tags)),
+      reservasM: num(g(r, c.reservas)),
+      obs: str(g(r, c.obs)),
+      createdAt: fmtDate(g(r, c.created)),
+      zones: [],
+    });
+  }
+  if (badCount > 25) w.push(`Postes: ${badCount - 25} fila(s) adicionales con coordenadas inválidas omitidas.`);
+  return out;
+}
+
+function parseDucts(file: WorkerFile, w: Warnings, stats: ProcessResult['stats']): Duct[] {
+  progress('Leyendo Ductos…', 54, true);
+  const { header, rows } = readSheet(file, ['puntos'], 'Ductos');
+  const c = {
+    name: col(header, ['nombre', 'name']),
+    tipo: col(header, ['tipo', 'type']),
+    first: col(header, ['primera punta']),
+    second: col(header, ['segunda punta']),
+    cables: col(header, ['numero de cables', 'cables']),
+    ducts: col(header, ['numero de ductos', 'ductos']),
+    points: col(header, ['puntos', 'points', 'coordenadas']),
+    color: col(header, ['color']),
+    obs: col(header, ['observaciones']),
+    ilum: col(header, ['iluminado']),
+    tags: col(header, ['etiquetas', 'tags']),
+    project: col(header, ['proyecto', 'proyectos']),
+    created: col(header, ['creado en', 'fecha de creacion', 'creada en']),
+    lengthM: col(header, ['longitud (m)', 'longitud m']),
+  };
+  const g = (r: unknown[], i: number) => (i < 0 ? '' : r[i]);
+  const out: Duct[] = [];
+  let badCount = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (!r || r.every((v) => v === '' || v == null)) continue;
+    stats.ductsRead++;
+    const name = str(g(r, c.name)) || `Ducto ${out.length + 1}`;
+    const { coords, bad } = parseLinePoints(g(r, c.points));
+    if (coords.length < 2) {
+      stats.ductsSkipped++;
+      if (badCount++ < 25) w.push(`Ducto "${name}" (fila ${i + 2}): puntos vacíos o menos de 2 coordenadas válidas — omitido.`);
+      continue;
+    }
+    if (bad && badCount < 25) w.push(`Ducto "${name}": ${bad} coordenada(s) inválida(s) ignoradas.`);
+    out.push({
+      id: out.length,
+      name,
+      tipo: str(g(r, c.tipo)) || 'Ducto',
+      firstEnd: str(g(r, c.first)),
+      secondEnd: str(g(r, c.second)),
+      cables: num(g(r, c.cables)),
+      ductsCount: num(g(r, c.ducts)),
+      color: parseColor(g(r, c.color), '#22d3ee', 1).hex,
+      iluminado: str(g(r, c.ilum)),
+      tags: str(g(r, c.tags)),
+      project: str(g(r, c.project)),
+      obs: str(g(r, c.obs)),
+      createdAt: fmtDate(g(r, c.created)),
+      lengthM: num(g(r, c.lengthM)),
+      coords,
+      bbox: lineBBox(coords),
+      zones: [],
+    });
+  }
+  if (badCount > 25) w.push(`Ductos: ${badCount - 25} fila(s) adicionales con geometría inválida omitidas.`);
+  return out;
+}
+
 /* ---------------------------------------------------------------- Cruce espacial */
 
-function spatialJoin(
+function spatialJoinPoints(
   regions: Region[],
   index: Flatbush,
-  points: (Prospect | Condo)[],
-  key: 'prospects' | 'condos',
+  points: (Prospect | Condo | Pole)[],
+  regionKey: 'prospects' | 'condos' | null,
   label: string,
   base: number,
   span: number,
@@ -286,11 +411,24 @@ function spatialJoin(
     for (const rid of cands) {
       const reg = regions[rid];
       if (pointInRings(p.lng, p.lat, reg.rings)) {
-        reg[key].push(i);
+        if (regionKey) reg[regionKey].push(i);
         p.zones.push(rid);
       }
     }
-    if ((i & 511) === 0) progress(`${label} ${i.toLocaleString('es')} / ${n.toLocaleString('es')}`, base + (span * i) / n);
+    if ((i & 511) === 0) progress(`${label} ${i.toLocaleString('es')} / ${n.toLocaleString('es')}`, base + (span * i) / Math.max(1, n));
+  }
+}
+
+function spatialJoinDucts(regions: Region[], index: Flatbush, ducts: Duct[], base: number, span: number) {
+  const n = ducts.length;
+  for (let i = 0; i < n; i++) {
+    const d = ducts[i];
+    const cands = index.search(d.bbox[0], d.bbox[1], d.bbox[2], d.bbox[3]);
+    for (const rid of cands) {
+      const reg = regions[rid];
+      if (lineIntersectsRings(d.coords, reg.bbox, reg.rings)) d.zones.push(rid);
+    }
+    if ((i & 255) === 0) progress(`Cruzando ductos con zonas ${i.toLocaleString('es')} / ${n.toLocaleString('es')}`, base + (span * i) / Math.max(1, n));
   }
 }
 
@@ -304,20 +442,28 @@ function run(msg: WorkerIn): ProcessResult {
     prospectsSkipped: 0,
     condosRead: 0,
     condosSkipped: 0,
+    polesRead: 0,
+    polesSkipped: 0,
+    ductsRead: 0,
+    ductsSkipped: 0,
     ms: 0,
   };
   const regions = msg.regions ? parseRegions(msg.regions, w, stats) : [];
   progress('Regiones listas', 10, true);
   const prospects = msg.prospects ? parseProspects(msg.prospects, w, stats) : [];
   const condos = msg.condos ? parseCondos(msg.condos, w, stats) : [];
+  const poles = msg.poles ? parsePoles(msg.poles, w, stats) : [];
+  const ducts = msg.ducts ? parseDucts(msg.ducts, w, stats) : [];
 
-  if (regions.length && (prospects.length || condos.length)) {
+  if (regions.length && (prospects.length || condos.length || poles.length || ducts.length)) {
     progress('Construyendo índice espacial…', 60, true);
     const index = new Flatbush(regions.length);
     for (const r of regions) index.add(r.bbox[0], r.bbox[1], r.bbox[2], r.bbox[3]);
     index.finish();
-    spatialJoin(regions, index, prospects, 'prospects', 'Cruzando prospectos con zonas', 62, 33);
-    spatialJoin(regions, index, condos, 'condos', 'Cruzando condominios con zonas', 95, 4);
+    if (prospects.length) spatialJoinPoints(regions, index, prospects, 'prospects', 'Cruzando prospectos con zonas', 62, 24);
+    if (condos.length) spatialJoinPoints(regions, index, condos, 'condos', 'Cruzando condominios con zonas', 86, 4);
+    if (poles.length) spatialJoinPoints(regions, index, poles, null, 'Cruzando postes con zonas', 90, 6);
+    if (ducts.length) spatialJoinDucts(regions, index, ducts, 96, 3);
   }
   if (msg.regions && !regions.length) w.push('No se encontró ninguna región válida en el archivo de Regiones.');
   progress('Finalizando…', 100, true);
@@ -326,12 +472,16 @@ function run(msg: WorkerIn): ProcessResult {
     regions,
     prospects,
     condos,
+    poles,
+    ducts,
     warnings: w.done(),
     stats,
     files: {
       regions: msg.regions?.name,
       condos: msg.condos?.name,
       prospects: msg.prospects?.name,
+      poles: msg.poles?.name,
+      ducts: msg.ducts?.name,
     },
   };
 }

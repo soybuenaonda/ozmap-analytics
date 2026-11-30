@@ -1,6 +1,6 @@
 export type LngLat = [number, number];
 export type BBox = [number, number, number, number]; // minX, minY, maxX, maxY
-export type FileSlot = 'regions' | 'condos' | 'prospects';
+export type FileSlot = 'regions' | 'condos' | 'prospects' | 'poles' | 'ducts';
 
 export interface Region {
   id: number;
@@ -57,6 +57,45 @@ export interface Condo {
   zones: number[];
 }
 
+export interface Pole {
+  id: number;
+  name: string;
+  tipo: string;
+  color: string;
+  lat: number;
+  lng: number;
+  cables: string;
+  iluminado: string;
+  usado: string;
+  licencia: string;
+  address: string;
+  tags: string;
+  reservasM: number;
+  obs: string;
+  createdAt: string;
+  zones: number[];
+}
+
+export interface Duct {
+  id: number;
+  name: string;
+  tipo: string;
+  firstEnd: string;
+  secondEnd: string;
+  cables: number;
+  ductsCount: number;
+  color: string;
+  iluminado: string;
+  tags: string;
+  project: string;
+  obs: string;
+  createdAt: string;
+  lengthM: number;
+  coords: LngLat[];
+  bbox: BBox;
+  zones: number[];
+}
+
 export interface ProcessStats {
   regionsRead: number;
   regionsSkipped: number;
@@ -64,6 +103,10 @@ export interface ProcessStats {
   prospectsSkipped: number;
   condosRead: number;
   condosSkipped: number;
+  polesRead: number;
+  polesSkipped: number;
+  ductsRead: number;
+  ductsSkipped: number;
   ms: number;
 }
 
@@ -71,6 +114,8 @@ export interface ProcessResult {
   regions: Region[];
   prospects: Prospect[];
   condos: Condo[];
+  poles: Pole[];
+  ducts: Duct[];
   warnings: string[];
   stats: ProcessStats;
   files: Partial<Record<FileSlot, string>>;

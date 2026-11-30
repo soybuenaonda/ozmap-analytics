@@ -243,3 +243,75 @@ export function ringsContainBox(box: BBox, rings: LngLat[][]): boolean {
   );
 }
 
+/**
+ * Parsea la columna "Puntos" de Ductos de OZMap.
+ * Soporta tanto "lat;lng,lat;lng,..." (formato estándar de ductos OZMap)
+ * como "lat,lng;lat,lng;..." y devuelve coordenadas [lng,lat].
+ */
+export function parseLinePoints(str: unknown): { coords: LngLat[]; bad: number } {
+  const coords: LngLat[] = [];
+  let bad = 0;
+  const raw = String(str ?? '').trim();
+  if (!raw) return { coords, bad };
+
+  // Detectar formato:
+  // "lat;lng,lat;lng" -> todos los fragmentos separados por ',' contienen ';' (y hay >= ';' que ',')
+  // "lat,lng;lat,lng" -> todos los fragmentos separados por ';' contienen ','
+  const commaParts = raw.split(',').map((s) => s.trim()).filter(Boolean);
+  const semiParts = raw.split(';').map((s) => s.trim()).filter(Boolean);
+  const isSemiCoord =
+    commaParts.length > 0 && commaParts.every((p) => p.includes(';'))
+      ? true
+      : semiParts.length > 0 && semiParts.every((p) => p.includes(','))
+        ? false
+        : semiParts.length >= commaParts.length;
+  const pairSep = isSemiCoord ? ',' : ';';
+  const coordSep = isSemiCoord ? ';' : ',';
+
+  for (const part of raw.split(pairSep)) {
+    const t = part.trim();
+    if (!t) continue;
+    const bits = t.split(coordSep);
+    if (bits.length !== 2) {
+      bad++;
+      continue;
+    }
+    const ll = validLatLng(parseCoord(bits[0]), parseCoord(bits[1]));
+    if (!ll) {
+      bad++;
+      continue;
+    }
+    const p: LngLat = [ll[1], ll[0]];
+    const last = coords[coords.length - 1];
+    if (last && last[0] === p[0] && last[1] === p[1]) continue;
+    coords.push(p);
+  }
+  return { coords, bad };
+}
+
+export function lineBBox(coords: LngLat[]): BBox {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const [x, y] of coords) {
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+  }
+  return [minX, minY, maxX, maxY];
+}
+
+/** Comprueba si una polilínea (ducto) cae dentro o cruza un polígono. */
+export function lineIntersectsRings(coords: LngLat[], bbox: BBox, rings: LngLat[][]): boolean {
+  for (let i = 0; i < coords.length; i++) {
+    if (pointInRings(coords[i][0], coords[i][1], rings)) return true;
+  }
+  for (let i = 1; i < coords.length; i++) {
+    if (segmentIntersectsRings(coords[i - 1][0], coords[i - 1][1], coords[i][0], coords[i][1], bbox, rings)) return true;
+  }
+  return false;
+}
+
+

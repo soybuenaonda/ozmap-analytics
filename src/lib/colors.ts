@@ -10,6 +10,8 @@ export const CAT_COLORS = {
 };
 
 export const SELECTED_COLOR = '#facc15';
+export const POLE_COLOR = '#f59e0b';
+export const DUCT_COLOR = '#22d3ee';
 
 const PALETTE = ['#10b981', '#3b82f6', '#f59e0b', '#14b8a6', '#84cc16', '#06b6d4', '#d946ef', '#ef4444', '#64748b', '#8b5cf6'];
 
@@ -50,5 +52,8 @@ export function regionTipos(regions: Region[]): TipoInfo[] {
 }
 
 export function hasData(d: ProcessResult | null): d is ProcessResult {
-  return !!d && (d.regions.length > 0 || d.prospects.length > 0 || d.condos.length > 0);
+  return (
+    !!d &&
+    (d.regions.length > 0 || d.prospects.length > 0 || d.condos.length > 0 || d.poles.length > 0 || d.ducts.length > 0)
+  );
 }

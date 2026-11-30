@@ -17,7 +17,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 setWorkerUrl(maplibreWorkerUrl);
 
 import type { BBox, LngLat, ProcessResult, ZoneStats } from '../types';
-import { CAT_COLORS, SELECTED_COLOR } from '../lib/colors';
+import { CAT_COLORS, DUCT_COLOR, POLE_COLOR, SELECTED_COLOR } from '../lib/colors';
 import { catLabel, CAT_EP, CAT_PYME, isCC } from '../lib/analytics';
 import { escapeHtml, fmt } from '../lib/format';
 import { boxIntersectsRings, mergeBBox, pointInRings, ringsContainBox, segmentIntersectsRings } from '../lib/geo';
@@ -53,6 +53,8 @@ const P_LAYERS = ['prospects-cluster', 'prospects-cluster-count', 'prospects-pt'
 const R_BASE_LAYERS = ['regions-fill', 'regions-line', 'regions-label'];
 const R_SEL_LAYERS = ['regions-sel-fill', 'regions-sel-glow', 'regions-sel-line'];
 const C_LAYERS = ['condos-halo', 'condos-circle', 'condos-label'];
+const DUCT_LAYERS = ['ducts-casing', 'ducts-line'];
+const POLE_LAYERS = ['poles-pt'];
 
 function buildStyle(): StyleSpecification {
   const sources: StyleSpecification['sources'] = {};
@@ -80,6 +82,8 @@ export interface MapViewProps {
   showCondos: boolean;
   visibleCondoTipos: Set<string>;
   condoColors: Record<string, string>;
+  showPoles: boolean;
+  showDucts: boolean;
   basemap: Basemap;
   multiMode: boolean;
   onlySelected: boolean;
@@ -166,7 +170,7 @@ export default function MapView(props: MapViewProps) {
     };
 
     const pointHits = (pt: { x: number; y: number }, pad = 2) => {
-      const layers = ['condos-circle', 'prospects-cluster', 'prospects-pt'].filter((l) => map.getLayer(l));
+      const layers = ['condos-circle', 'prospects-cluster', 'prospects-pt', 'poles-pt', 'ducts-line'].filter((l) => map.getLayer(l));
       return map.queryRenderedFeatures(
         [
           [pt.x - pad, pt.y - pad],
@@ -300,6 +304,8 @@ export default function MapView(props: MapViewProps) {
 
     map.on('load', () => {
       map.addSource('regions', { type: 'geojson', data: EMPTY });
+      map.addSource('ducts', { type: 'geojson', data: EMPTY });
+      map.addSource('poles', { type: 'geojson', data: EMPTY });
       map.addSource('condos', { type: 'geojson', data: EMPTY });
 
       // Capas base de regiones
@@ -355,6 +361,44 @@ export default function MapView(props: MapViewProps) {
           'line-color': SELECTED_COLOR,
           'line-width': 3,
           'line-opacity': 1,
+        },
+      });
+
+      // Ductos (categoría única)
+      map.addLayer({
+        id: 'ducts-casing',
+        type: 'line',
+        source: 'ducts',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': '#0f172a',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3.2, 15, 5.5, 18, 8],
+          'line-opacity': 0.75,
+        },
+      });
+      map.addLayer({
+        id: 'ducts-line',
+        type: 'line',
+        source: 'ducts',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': DUCT_COLOR,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.8, 15, 3.2, 18, 4.8],
+          'line-opacity': 0.95,
+        },
+      });
+
+      // Postes (categoría única)
+      map.addLayer({
+        id: 'poles-pt',
+        type: 'circle',
+        source: 'poles',
+        paint: {
+          'circle-color': POLE_COLOR,
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 1.8, 14, 3.6, 17, 6.2],
+          'circle-stroke-color': '#0f172a',
+          'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 10, 0.5, 15, 1.2],
+          'circle-opacity': 0.94,
         },
       });
 
@@ -436,15 +480,18 @@ export default function MapView(props: MapViewProps) {
       const isToggle = oe.ctrlKey || oe.metaKey || p.multiMode;
       const selectingRegions = isShift || isToggle;
 
-      // Solo interceptar puntos/clusters en clic normal (cuando el usuario NO está seleccionando zonas con Shift/Ctrl/Multiselección)
+      // Solo interceptar puntos/clusters/ductos en clic normal (cuando el usuario NO está seleccionando zonas con Shift/Ctrl/Multiselección)
       if (!selectingRegions) {
         const hits = pointHits(e.point, 2);
         if (hits.length) {
           const f = hits[0];
-          const coords = (f.geometry as GeoJSON.Point).coordinates as [number, number];
+          const popupLngLat: [number, number] =
+            f.geometry.type === 'Point'
+              ? ((f.geometry as GeoJSON.Point).coordinates as [number, number])
+              : [e.lngLat.lng, e.lngLat.lat];
           if (f.layer.id === 'prospects-cluster') {
             const src = map.getSource('prospects') as GeoJSONSource;
-            src.getClusterExpansionZoom(f.properties.cluster_id as number).then((z) => map.easeTo({ center: coords, zoom: z + 0.2 }));
+            src.getClusterExpansionZoom(f.properties.cluster_id as number).then((z) => map.easeTo({ center: popupLngLat, zoom: z + 0.2 }));
             return;
           }
           const i = f.properties.i as number;
@@ -459,6 +506,24 @@ export default function MapView(props: MapViewProps) {
               ${row('Dirección', c.address)}${row('Etiquetas', c.tags)}${row('Proyecto', c.project)}${row('Observ.', c.obs)}${row('Creado', c.createdAt)}
               ${row('Coord.', `${c.lat.toFixed(6)}, ${c.lng.toFixed(6)}`)}
               ${zonesHtml(c.zones, d)}</div>`;
+          } else if (f.layer.id === 'poles-pt') {
+            const po = d.poles[i];
+            html = `<div class="pp"><div class="pp-kind" style="--c:${POLE_COLOR}">Poste${po.tipo && po.tipo !== 'Poste' ? ` · ${escapeHtml(po.tipo)}` : ''}</div>
+              <div class="pp-title">${escapeHtml(po.name || '(sin nombre)')}</div>
+              ${row('Usado', po.usado)}${row('Iluminado', po.iluminado)}${row('Licencia', po.licencia)}
+              ${po.reservasM > 0 ? row('Reservas Téc.', `${po.reservasM} m`) : ''}
+              ${row('Cables', po.cables)}${row('Dirección', po.address)}${row('Etiquetas', po.tags)}${row('Observ.', po.obs)}${row('Creado', po.createdAt)}
+              ${row('Coord.', `${po.lat.toFixed(6)}, ${po.lng.toFixed(6)}`)}
+              ${zonesHtml(po.zones, d)}</div>`;
+          } else if (f.layer.id === 'ducts-line') {
+            const du = d.ducts[i];
+            const tramo = du.firstEnd || du.secondEnd ? `${du.firstEnd || '?'} → ${du.secondEnd || '?'}` : '';
+            html = `<div class="pp"><div class="pp-kind" style="--c:${DUCT_COLOR};color:#0f172a">Ducto${du.tipo && du.tipo.toUpperCase() !== 'DUCTO' ? ` · ${escapeHtml(du.tipo)}` : ''}</div>
+              <div class="pp-title">${escapeHtml(du.name || '(sin nombre)')}</div>
+              ${row('Tramo', tramo)}
+              <div class="pp-grid"><div><b>${du.lengthM ? `${du.lengthM} m` : '—'}</b><span>Longitud</span></div><div><b>${fmt(du.cables)}</b><span>Cables</span></div><div><b>${fmt(du.ductsCount)}</b><span>Ductos</span></div></div>
+              ${row('Iluminado', du.iluminado)}${row('Proyecto', du.project)}${row('Etiquetas', du.tags)}${row('Observ.', du.obs)}${row('Creado', du.createdAt)}
+              ${zonesHtml(du.zones, d)}</div>`;
           } else {
             const pr = d.prospects[i];
             const cat = p.cats[i];
@@ -469,7 +534,7 @@ export default function MapView(props: MapViewProps) {
               ${row('Coord.', `${pr.lat.toFixed(6)}, ${pr.lng.toFixed(6)}`)}
               ${zonesHtml(pr.zones, d)}</div>`;
           }
-          pointPopup.setLngLat(coords).setHTML(html).addTo(map);
+          pointPopup.setLngLat(popupLngLat).setHTML(html).addTo(map);
           return;
         }
       }
@@ -603,8 +668,9 @@ export default function MapView(props: MapViewProps) {
     let bb: BBox | null = null;
     for (const r of d.regions) bb = mergeBBox(bb, r.bbox);
     if (!bb) {
-      const pts = [...d.prospects, ...d.condos];
+      const pts = [...d.prospects, ...d.condos, ...d.poles];
       for (const p of pts) bb = mergeBBox(bb, [p.lng, p.lat, p.lng, p.lat]);
+      for (const du of d.ducts) bb = mergeBBox(bb, du.bbox);
     }
     if (bb && Number.isFinite(bb[0])) {
       map.fitBounds(
@@ -754,6 +820,54 @@ export default function MapView(props: MapViewProps) {
     if (!ready || !map) return;
     for (const id of C_LAYERS) map.setLayoutProperty(id, 'visibility', props.showCondos ? 'visible' : 'none');
   }, [ready, map, props.showCondos]);
+
+  /* --------------------------------------------------------- poles */
+  useEffect(() => {
+    if (!ready || !map) return;
+    const d = props.data;
+    const features: GeoJSON.Feature[] = [];
+    if (d) {
+      for (let i = 0; i < d.poles.length; i++) {
+        const po = d.poles[i];
+        if (onlySelectedSet && d.regions.length > 0 && !po.zones.some((z) => onlySelectedSet.has(z))) continue;
+        features.push({
+          type: 'Feature',
+          properties: { i },
+          geometry: { type: 'Point', coordinates: [po.lng, po.lat] },
+        });
+      }
+    }
+    (map.getSource('poles') as GeoJSONSource).setData({ type: 'FeatureCollection', features });
+  }, [ready, map, props.data, onlySelectedSet]);
+
+  useEffect(() => {
+    if (!ready || !map) return;
+    for (const id of POLE_LAYERS) map.setLayoutProperty(id, 'visibility', props.showPoles ? 'visible' : 'none');
+  }, [ready, map, props.showPoles]);
+
+  /* --------------------------------------------------------- ducts */
+  useEffect(() => {
+    if (!ready || !map) return;
+    const d = props.data;
+    const features: GeoJSON.Feature[] = [];
+    if (d) {
+      for (let i = 0; i < d.ducts.length; i++) {
+        const du = d.ducts[i];
+        if (onlySelectedSet && d.regions.length > 0 && !du.zones.some((z) => onlySelectedSet.has(z))) continue;
+        features.push({
+          type: 'Feature',
+          properties: { i },
+          geometry: { type: 'LineString', coordinates: du.coords },
+        });
+      }
+    }
+    (map.getSource('ducts') as GeoJSONSource).setData({ type: 'FeatureCollection', features });
+  }, [ready, map, props.data, onlySelectedSet]);
+
+  useEffect(() => {
+    if (!ready || !map) return;
+    for (const id of DUCT_LAYERS) map.setLayoutProperty(id, 'visibility', props.showDucts ? 'visible' : 'none');
+  }, [ready, map, props.showDucts]);
 
   /* --------------------------------------------------------- focus */
   useEffect(() => {

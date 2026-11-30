@@ -15,6 +15,8 @@ import {
   Radar,
   Shapes,
   Upload,
+  UtilityPole,
+  Waypoints,
   XCircle,
 } from 'lucide-react';
 import type { BBox, FileSlot, Keywords, ProcessResult, WorkerFile, WorkerIn, WorkerOut } from './types';
@@ -61,6 +63,8 @@ export default function App() {
   const [cluster, setCluster] = useState(true);
   const [showCondos, setShowCondos] = useState(true);
   const [visibleCondoTipos, setVisibleCondoTipos] = useState<Set<string>>(new Set());
+  const [showPoles, setShowPoles] = useState(false);
+  const [showDucts, setShowDucts] = useState(false);
   const [keywords, setKeywords] = useState<Keywords>(DEFAULT_KEYWORDS);
 
   // Selección de zonas
@@ -72,6 +76,7 @@ export default function App() {
   const regionTipos = useMemo(() => (data ? buildRegionTipos(data.regions) : []), [data]);
   const condoTipos = useMemo(() => (data ? buildCondoTipos(data.condos) : []), [data]);
   const condoColors = useMemo(() => Object.fromEntries(condoTipos.map((t) => [t.tipo, t.color])), [condoTipos]);
+  const ductsTotalM = useMemo(() => (data ? data.ducts.reduce((acc, d) => acc + (d.lengthM || 0), 0) : 0), [data]);
 
   const cats = useMemo(() => (data ? classifyProspects(data.prospects, keywords) : new Uint8Array(0)), [data, keywords]);
   const regionStats = useMemo(() => (data ? computeRegionStats(data, cats) : []), [data, cats]);
@@ -162,14 +167,19 @@ export default function App() {
           setShowRegions(true);
           setShowProspects(true);
           setShowCondos(true);
+          setShowPoles(res.poles.length > 0);
+          setShowDucts(res.ducts.length > 0);
           setProcessing(null);
           setUploadOpen(false);
           if (res.regions.length) setLeftTab('zones');
-          toast(
-            'Datos procesados correctamente',
-            'success',
-            `${fmt(res.regions.length)} zonas · ${fmt(res.prospects.length)} prospectos · ${fmt(res.condos.length)} condominios (${res.stats.ms} ms)`,
-          );
+          const parts = [
+            res.regions.length ? `${fmt(res.regions.length)} zonas` : '',
+            res.prospects.length ? `${fmt(res.prospects.length)} prospectos` : '',
+            res.condos.length ? `${fmt(res.condos.length)} condominios` : '',
+            res.poles.length ? `${fmt(res.poles.length)} postes` : '',
+            res.ducts.length ? `${fmt(res.ducts.length)} ductos` : '',
+          ].filter(Boolean);
+          toast('Datos procesados correctamente', 'success', `${parts.join(' · ')} (${res.stats.ms} ms)`);
           worker.terminate();
           workerRef.current = null;
         } else if (msg.type === 'error') {
@@ -269,6 +279,8 @@ export default function App() {
     if (!bb) {
       for (const p of data.prospects) bb = mergeBBox(bb, [p.lng, p.lat, p.lng, p.lat]);
       for (const c of data.condos) bb = mergeBBox(bb, [c.lng, c.lat, c.lng, c.lat]);
+      for (const po of data.poles) bb = mergeBBox(bb, [po.lng, po.lat, po.lng, po.lat]);
+      for (const du of data.ducts) bb = mergeBBox(bb, du.bbox);
     }
     if (bb && Number.isFinite(bb[0])) setFocus((prev) => ({ bbox: bb!, n: (prev?.n ?? 0) + 1 }));
   }, [data, selected, visibleRegionTipos]);
@@ -317,9 +329,11 @@ export default function App() {
 
           {loaded && (
             <div className="ml-2 hidden items-center gap-1.5 border-l border-white/10 pl-3 text-[11px] lg:flex">
-              <Pill color="bg-amber-400" label="Zonas" val={data.regions.length} />
-              <Pill color="bg-sky-400" label="Prospectos" val={data.prospects.length} />
-              <Pill color="bg-rose-400" label="Condominios" val={data.condos.length} />
+              {data.regions.length > 0 && <Pill color="bg-amber-400" label="Zonas" val={data.regions.length} />}
+              {data.prospects.length > 0 && <Pill color="bg-sky-400" label="Prospectos" val={data.prospects.length} />}
+              {data.condos.length > 0 && <Pill color="bg-rose-400" label="Condominios" val={data.condos.length} />}
+              {data.poles.length > 0 && <Pill color="bg-amber-500" label="Postes" val={data.poles.length} />}
+              {data.ducts.length > 0 && <Pill color="bg-cyan-400" label="Ductos" val={data.ducts.length} />}
             </div>
           )}
         </div>
@@ -430,6 +444,13 @@ export default function App() {
                     setShowCondos={setShowCondos}
                     visibleCondoTipos={visibleCondoTipos}
                     setVisibleCondoTipos={setVisibleCondoTipos}
+                    polesCount={data?.poles.length ?? 0}
+                    showPoles={showPoles}
+                    setShowPoles={setShowPoles}
+                    ductsCount={data?.ducts.length ?? 0}
+                    ductsTotalM={ductsTotalM}
+                    showDucts={showDucts}
+                    setShowDucts={setShowDucts}
                     basemap={basemap}
                     setBasemap={setBasemap}
                     keywords={keywords}
@@ -478,6 +499,8 @@ export default function App() {
             showCondos={showCondos}
             visibleCondoTipos={visibleCondoTipos}
             condoColors={condoColors}
+            showPoles={showPoles}
+            showDucts={showDucts}
             basemap={basemap}
             multiMode={multiMode}
             onlySelected={onlySelected}
@@ -486,65 +509,98 @@ export default function App() {
             onBoxSelect={handleBoxSelect}
           />
 
-          {/* Barra flotante de herramientas de selección sobre el mapa */}
-          {loaded && data.regions.length > 0 && (
+          {/* Barra flotante de herramientas sobre el mapa */}
+          {loaded && (data.regions.length > 0 || data.poles.length > 0 || data.ducts.length > 0) && (
             <div className="pointer-events-none absolute left-3 top-3 z-10 flex flex-wrap items-center gap-1.5">
-              <div className="pointer-events-auto flex items-center gap-1 rounded-xl border border-white/10 bg-slate-900/90 p-1 shadow-xl backdrop-blur">
-                <button
-                  type="button"
-                  onClick={() => setMultiMode(!multiMode)}
-                  title="Al activar, cada clic en una zona la añade o quita sin abrir popups de puntos. También puedes usar Shift+clic (rango) o Shift+arrastrar (recuadro)."
-                  className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-                    multiMode ? 'bg-yellow-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-white/10 hover:text-white'
-                  }`}
-                >
-                  {multiMode ? <ListChecks className="h-3.5 w-3.5" /> : <MousePointerClick className="h-3.5 w-3.5" />}
-                  <span>{multiMode ? 'Multiselección activa' : 'Selección múltiple'}</span>
-                </button>
+              {data.regions.length > 0 && (
+                <div className="pointer-events-auto flex items-center gap-1 rounded-xl border border-white/10 bg-slate-900/90 p-1 shadow-xl backdrop-blur">
+                  <button
+                    type="button"
+                    onClick={() => setMultiMode(!multiMode)}
+                    title="Al activar, cada clic en una zona la añade o quita sin abrir popups de puntos. También puedes usar Shift+clic (rango) o Shift+arrastrar (recuadro)."
+                    className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                      multiMode ? 'bg-yellow-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    {multiMode ? <ListChecks className="h-3.5 w-3.5" /> : <MousePointerClick className="h-3.5 w-3.5" />}
+                    <span>{multiMode ? 'Multiselección activa' : 'Selección múltiple'}</span>
+                  </button>
 
-                <div className="h-4 w-px bg-white/10" />
+                  <div className="h-4 w-px bg-white/10" />
 
-                <button
-                  type="button"
-                  onClick={selectAllVisible}
-                  disabled={!visibleRegionIds.length}
-                  className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-white/10 hover:text-white disabled:opacity-40"
-                >
-                  <CheckSquare className="h-3.5 w-3.5 text-indigo-400" />
-                  <span>Todas visibles ({visibleRegionIds.length})</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={selectAllVisible}
+                    disabled={!visibleRegionIds.length}
+                    className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-white/10 hover:text-white disabled:opacity-40"
+                  >
+                    <CheckSquare className="h-3.5 w-3.5 text-indigo-400" />
+                    <span>Todas visibles ({visibleRegionIds.length})</span>
+                  </button>
 
-                {selected.size > 0 && (
-                  <>
+                  {selected.size > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setOnlySelected(!onlySelected)}
+                        title="Ocultar en el mapa y en la lista las zonas no seleccionadas"
+                        className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                          onlySelected
+                            ? 'bg-indigo-500 text-white shadow'
+                            : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                        }`}
+                      >
+                        <Filter className="h-3.5 w-3.5" />
+                        <span>Solo seleccionadas</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelected(new Set());
+                          setAnchorId(null);
+                          setOnlySelected(false);
+                        }}
+                        className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-rose-300 transition hover:bg-rose-500/15"
+                      >
+                        <XCircle className="h-3.5 w-3.5" />
+                        <span>Limpiar ({selected.size})</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {(data.poles.length > 0 || data.ducts.length > 0) && (
+                <div className="pointer-events-auto flex items-center gap-1 rounded-xl border border-white/10 bg-slate-900/90 p-1 shadow-xl backdrop-blur">
+                  {data.poles.length > 0 && (
                     <button
                       type="button"
-                      onClick={() => setOnlySelected(!onlySelected)}
-                      title="Ocultar en el mapa y en la lista las zonas no seleccionadas"
+                      onClick={() => setShowPoles(!showPoles)}
+                      title={showPoles ? 'Ocultar postes' : 'Mostrar postes'}
                       className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-                        onlySelected
-                          ? 'bg-indigo-500 text-white shadow'
-                          : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                        showPoles ? 'bg-amber-500/25 text-amber-200 ring-1 ring-amber-400/50' : 'text-slate-400 hover:bg-white/10 hover:text-slate-200'
                       }`}
                     >
-                      <Filter className="h-3.5 w-3.5" />
-                      <span>Solo seleccionadas</span>
+                      <UtilityPole className="h-3.5 w-3.5 text-amber-400" />
+                      <span>Postes</span>
                     </button>
-
+                  )}
+                  {data.ducts.length > 0 && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setSelected(new Set());
-                        setAnchorId(null);
-                        setOnlySelected(false);
-                      }}
-                      className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-rose-300 transition hover:bg-rose-500/15"
+                      onClick={() => setShowDucts(!showDucts)}
+                      title={showDucts ? 'Ocultar ductos' : 'Mostrar ductos'}
+                      className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                        showDucts ? 'bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-400/50' : 'text-slate-400 hover:bg-white/10 hover:text-slate-200'
+                      }`}
                     >
-                      <XCircle className="h-3.5 w-3.5" />
-                      <span>Limpiar ({selected.size})</span>
+                      <Waypoints className="h-3.5 w-3.5 text-cyan-400" />
+                      <span>Ductos</span>
                     </button>
-                  </>
-                )}
-              </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
