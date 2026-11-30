@@ -18,7 +18,7 @@ import type { ProcessResult, TipoInfo, ZoneStats } from '../types';
 import { CAT_COLORS } from '../lib/colors';
 import { computeGlobalStats, computeUnionStats, isCC } from '../lib/analytics';
 import { fmt } from '../lib/format';
-import { breakdownTSV, exportExcel, reportTSV, reportWhatsApp, type ReportRow } from '../lib/report';
+import { breakdownTSV, exportExcel, HP_PER_CONDO, reportTSV, reportWhatsApp, rowVals, type ReportRow } from '../lib/report';
 import CopyButton from './CopyButton';
 import { useToast } from './Toast';
 
@@ -101,8 +101,8 @@ export default function MetricsPanel({
     if (!data || !union || !rows.length) return;
     setExporting(true);
     try {
-      await exportExcel(rows, union, data, cats, activeCondoTipos);
-      toast('Excel descargado correctamente', 'success', `${rows.length} zona(s) exportadas`);
+      await exportExcel(rows, union, data, cats);
+      toast('Excel descargado correctamente', 'success', `${rows.length} sector(es) exportados`);
     } catch (e) {
       toast('Error al exportar a Excel', 'error', e instanceof Error ? e.message : String(e));
     } finally {
@@ -389,12 +389,19 @@ export default function MetricsPanel({
 
           <div className="mt-2 flex items-baseline justify-between">
             <span className="font-mono text-2xl font-bold text-white">{fmt(union.c)}</span>
-            <span className="text-[11px] text-slate-500">
-              {union.cc > 0 ? `${fmt(union.cc)} C. Comercial(es)` : 'sin centros comerciales'}
+            <span className="text-[11px] text-slate-400">
+              HP Condominios: <b className="font-mono text-emerald-300">{fmt(union.c * HP_PER_CONDO)}</b>
             </span>
           </div>
 
           <div className="mt-2.5 space-y-1.5 border-t border-white/[0.06] pt-2.5">
+            <MetricRow
+              dot="#34d399"
+              label={`HP Condominios (×${HP_PER_CONDO})`}
+              value={union.c * HP_PER_CONDO}
+              copyValue={String(union.c * HP_PER_CONDO)}
+              copyBreakdown={!single ? () => breakdownTSV(rows, 'HP CONDOMINIOS', (s) => s.c * HP_PER_CONDO, union) : undefined}
+            />
             {activeCondoTipos.length === 0 ? (
               <p className="text-xs text-slate-500">Sin condominios cargados</p>
             ) : (
@@ -417,7 +424,7 @@ export default function MetricsPanel({
           </div>
         </div>
 
-        {/* Tabla de desglose por zona */}
+        {/* Tabla de desglose por sector */}
         <div className="rounded-xl border border-white/[0.08] bg-white/[0.025]">
           <button
             type="button"
@@ -426,7 +433,7 @@ export default function MetricsPanel({
           >
             <span className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-300">
               <TableIcon className="h-3.5 w-3.5 text-indigo-400" />
-              Desglose por zona ({rows.length})
+              Desglose por sector ({rows.length})
             </span>
             <span className="text-[11px] text-slate-500">{showTable ? 'Ocultar' : 'Mostrar'}</span>
           </button>
@@ -436,19 +443,20 @@ export default function MetricsPanel({
               <table className="w-full text-left text-[11px]">
                 <thead className="bg-slate-950/50 text-[10px] uppercase text-slate-500">
                   <tr>
-                    <th className="px-2.5 py-2 font-medium">Zona</th>
-                    <th className="px-1.5 py-2 text-right font-medium" title="Prospectos Totales">Prosp.</th>
-                    <th className="px-1.5 py-2 text-right font-medium text-purple-300">PYME</th>
-                    <th className="px-1.5 py-2 text-right font-medium text-orange-300">EP</th>
-                    <th className="px-1.5 py-2 text-right font-medium" title="Condominios Totales">Cond.</th>
-                    <th className="px-1.5 py-2 text-right font-medium text-rose-300" title="Centros Comerciales">C.C.</th>
-                    <th className="w-7 px-1 py-2" />
+                    <th className="px-2 py-2 font-medium">Sector</th>
+                    <th className="px-1 py-2 text-right font-medium" title="HP (Total Prospectos)">HP</th>
+                    <th className="px-1 py-2 text-right font-medium" title="Condominios">Cond.</th>
+                    <th className="px-1 py-2 text-right font-medium text-emerald-300" title="HP Condominios (×16)">HP C.</th>
+                    <th className="px-1 py-2 text-right font-medium text-purple-300">PYME</th>
+                    <th className="px-1 py-2 text-right font-medium text-orange-300" title="Entes Público">EP</th>
+                    <th className="px-1 py-2 text-right font-medium text-rose-300" title="Centro Comercial">C.C.</th>
+                    <th className="w-6 px-1 py-2" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.05]">
                   {rows.map((r) => (
                     <tr key={r.id} className="group hover:bg-white/[0.04]">
-                      <td className="max-w-[130px] px-2.5 py-1.5">
+                      <td className="max-w-[110px] px-2 py-1.5">
                         <button
                           type="button"
                           onClick={() => onFocusZone(r.id)}
@@ -459,14 +467,15 @@ export default function MetricsPanel({
                           <span className="truncate">{r.zona}</span>
                         </button>
                       </td>
-                      <td className="px-1.5 py-1.5 text-right font-mono text-slate-200">{fmt(r.s.p)}</td>
-                      <td className="px-1.5 py-1.5 text-right font-mono text-purple-300">{fmt(r.s.pyme)}</td>
-                      <td className="px-1.5 py-1.5 text-right font-mono text-orange-300">{fmt(r.s.ep)}</td>
-                      <td className="px-1.5 py-1.5 text-right font-mono text-slate-200">{fmt(r.s.c)}</td>
-                      <td className="px-1.5 py-1.5 text-right font-mono text-rose-300">{fmt(r.s.cc)}</td>
+                      <td className="px-1 py-1.5 text-right font-mono text-slate-200">{fmt(r.s.p)}</td>
+                      <td className="px-1 py-1.5 text-right font-mono text-slate-200">{fmt(r.s.c)}</td>
+                      <td className="px-1 py-1.5 text-right font-mono text-emerald-300">{fmt(r.s.c * HP_PER_CONDO)}</td>
+                      <td className="px-1 py-1.5 text-right font-mono text-purple-300">{fmt(r.s.pyme)}</td>
+                      <td className="px-1 py-1.5 text-right font-mono text-orange-300">{fmt(r.s.ep)}</td>
+                      <td className="px-1 py-1.5 text-right font-mono text-rose-300">{fmt(r.s.cc)}</td>
                       <td className="px-1 py-1.5 text-right">
                         <CopyButton
-                          text={`${r.zona}\t${r.s.p}\t${r.s.pyme}\t${r.s.ep}\t${r.s.c}\t${r.s.cc}\t${r.s.otherC}`}
+                          text={rowVals(r.zona, r.s).join('\t')}
                           label={`Fila ${r.zona}`}
                           title="Copiar fila para Excel"
                         />
@@ -477,12 +486,13 @@ export default function MetricsPanel({
                 {!single && (
                   <tfoot className="border-t border-white/10 bg-indigo-500/10 font-semibold text-white">
                     <tr>
-                      <td className="px-2.5 py-2">TOTAL</td>
-                      <td className="px-1.5 py-2 text-right font-mono">{fmt(union.p)}</td>
-                      <td className="px-1.5 py-2 text-right font-mono text-purple-200">{fmt(union.pyme)}</td>
-                      <td className="px-1.5 py-2 text-right font-mono text-orange-200">{fmt(union.ep)}</td>
-                      <td className="px-1.5 py-2 text-right font-mono">{fmt(union.c)}</td>
-                      <td className="px-1.5 py-2 text-right font-mono text-rose-200">{fmt(union.cc)}</td>
+                      <td className="px-2 py-2">TOTAL</td>
+                      <td className="px-1 py-2 text-right font-mono">{fmt(union.p)}</td>
+                      <td className="px-1 py-2 text-right font-mono">{fmt(union.c)}</td>
+                      <td className="px-1 py-2 text-right font-mono text-emerald-200">{fmt(union.c * HP_PER_CONDO)}</td>
+                      <td className="px-1 py-2 text-right font-mono text-purple-200">{fmt(union.pyme)}</td>
+                      <td className="px-1 py-2 text-right font-mono text-orange-200">{fmt(union.ep)}</td>
+                      <td className="px-1 py-2 text-right font-mono text-rose-200">{fmt(union.cc)}</td>
                       <td />
                     </tr>
                   </tfoot>
