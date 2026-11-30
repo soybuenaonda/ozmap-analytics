@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   BarChart3,
   CheckSquare,
+  Filter,
   Layers,
   ListChecks,
   Maximize2,
@@ -65,6 +66,7 @@ export default function App() {
   // Selección de zonas
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [anchorId, setAnchorId] = useState<number | null>(null);
+  const [onlySelected, setOnlySelected] = useState(false);
 
   // Derivados dinámicos
   const regionTipos = useMemo(() => (data ? buildRegionTipos(data.regions) : []), [data]);
@@ -154,6 +156,7 @@ export default function App() {
           setData(res);
           setSelected(new Set());
           setAnchorId(null);
+          setOnlySelected(false);
           setVisibleRegionTipos(new Set(buildRegionTipos(res.regions).map((t) => t.tipo)));
           setVisibleCondoTipos(new Set(buildCondoTipos(res.condos).map((t) => t.tipo)));
           setShowRegions(true);
@@ -443,9 +446,12 @@ export default function App() {
                   selected={selected}
                   anchorId={anchorId}
                   multiMode={multiMode}
+                  onlySelected={onlySelected}
+                  onOnlySelectedChange={setOnlySelected}
                   onSelect={(s) => {
                     setSelected(s);
                     if (s.size > 0) setRightOpen(true);
+                    else setOnlySelected(false);
                   }}
                   onAnchorChange={setAnchorId}
                   onFocus={focusZone}
@@ -474,6 +480,7 @@ export default function App() {
             condoColors={condoColors}
             basemap={basemap}
             multiMode={multiMode}
+            onlySelected={onlySelected}
             focus={focus}
             onRegionClick={handleRegionClick}
             onBoxSelect={handleBoxSelect}
@@ -508,17 +515,34 @@ export default function App() {
                 </button>
 
                 {selected.size > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelected(new Set());
-                      setAnchorId(null);
-                    }}
-                    className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-rose-300 transition hover:bg-rose-500/15"
-                  >
-                    <XCircle className="h-3.5 w-3.5" />
-                    <span>Limpiar ({selected.size})</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setOnlySelected(!onlySelected)}
+                      title="Ocultar en el mapa y en la lista las zonas no seleccionadas"
+                      className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                        onlySelected
+                          ? 'bg-indigo-500 text-white shadow'
+                          : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                      }`}
+                    >
+                      <Filter className="h-3.5 w-3.5" />
+                      <span>Solo seleccionadas</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelected(new Set());
+                        setAnchorId(null);
+                        setOnlySelected(false);
+                      }}
+                      className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-rose-300 transition hover:bg-rose-500/15"
+                    >
+                      <XCircle className="h-3.5 w-3.5" />
+                      <span>Limpiar ({selected.size})</span>
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -558,6 +582,7 @@ export default function App() {
               onClearSelection={() => {
                 setSelected(new Set());
                 setAnchorId(null);
+                setOnlySelected(false);
               }}
               onRemoveZone={removeZone}
               onSelectAllVisible={selectAllVisible}

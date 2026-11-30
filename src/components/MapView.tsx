@@ -82,6 +82,7 @@ export interface MapViewProps {
   condoColors: Record<string, string>;
   basemap: Basemap;
   multiMode: boolean;
+  onlySelected: boolean;
   focus: { bbox: BBox; n: number } | null;
   onRegionClick: (id: number, mode: 'single' | 'toggle' | 'range', rangeIds?: number[]) => void;
   onBoxSelect: (ids: number[], additive: boolean) => void;
@@ -616,6 +617,8 @@ export default function MapView(props: MapViewProps) {
     }
   }, [ready, map, props.data]);
 
+  const onlySelectedSet = props.onlySelected ? props.selected : null;
+
   /* --------------------------------------------------------- regions filter + selection layers */
   useEffect(() => {
     if (!ready || !map) return;
@@ -623,11 +626,12 @@ export default function MapView(props: MapViewProps) {
     const tipoFilter: FilterSpecification = ['in', ['get', 'tipo'], ['literal', visibleTiposArr]];
     const selIdsArr = [...props.selected];
     const selFilter: FilterSpecification = ['all', tipoFilter, ['in', ['get', 'id'], ['literal', selIdsArr]]];
+    const baseFilter: FilterSpecification = props.onlySelected ? selFilter : tipoFilter;
 
     for (const id of R_BASE_LAYERS) {
       if (!map.getLayer(id)) continue;
-      map.setFilter(id, tipoFilter);
-      const vis = props.showRegions && (id !== 'regions-label' || props.showLabels);
+      map.setFilter(id, baseFilter);
+      const vis = props.showRegions && (!props.onlySelected || selIdsArr.length > 0) && (id !== 'regions-label' || props.showLabels);
       map.setLayoutProperty(id, 'visibility', vis ? 'visible' : 'none');
     }
     for (const id of R_SEL_LAYERS) {
@@ -635,7 +639,7 @@ export default function MapView(props: MapViewProps) {
       map.setFilter(id, selFilter);
       map.setLayoutProperty(id, 'visibility', props.showRegions && selIdsArr.length > 0 ? 'visible' : 'none');
     }
-  }, [ready, map, props.showRegions, props.visibleRegionTipos, props.showLabels, props.selected]);
+  }, [ready, map, props.showRegions, props.visibleRegionTipos, props.showLabels, props.selected, props.onlySelected]);
 
   /* --------------------------------------------------------- prospects source (cluster toggle) */
   useEffect(() => {
@@ -715,11 +719,12 @@ export default function MapView(props: MapViewProps) {
         const vis = c === 0 ? std : (!!(c & CAT_PYME) && pyme) || (!!(c & CAT_EP) && ep);
         if (!vis) continue;
         const p = d.prospects[i];
+        if (onlySelectedSet && !p.zones.some((z) => onlySelectedSet.has(z))) continue;
         features.push({ type: 'Feature', properties: { i, c }, geometry: { type: 'Point', coordinates: [p.lng, p.lat] } });
       }
     }
     (map.getSource('prospects') as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features });
-  }, [ready, map, props.data, props.cats, props.prospectCats, props.cluster]);
+  }, [ready, map, props.data, props.cats, props.prospectCats, props.cluster, onlySelectedSet]);
 
   useEffect(() => {
     if (!ready || !map) return;
@@ -734,6 +739,7 @@ export default function MapView(props: MapViewProps) {
     if (d) {
       d.condos.forEach((c, i) => {
         if (!props.visibleCondoTipos.has(c.tipo)) return;
+        if (onlySelectedSet && !c.zones.some((z) => onlySelectedSet.has(z))) return;
         features.push({
           type: 'Feature',
           properties: { i, n: c.name, cc: isCC(c.tipo) ? 1 : 0, col: props.condoColors[c.tipo] ?? '#64748b' },
@@ -742,7 +748,7 @@ export default function MapView(props: MapViewProps) {
       });
     }
     (map.getSource('condos') as GeoJSONSource).setData({ type: 'FeatureCollection', features });
-  }, [ready, map, props.data, props.visibleCondoTipos, props.condoColors]);
+  }, [ready, map, props.data, props.visibleCondoTipos, props.condoColors, onlySelectedSet]);
 
   useEffect(() => {
     if (!ready || !map) return;

@@ -12,6 +12,8 @@ interface Props {
   selected: Set<number>;
   anchorId: number | null;
   multiMode: boolean;
+  onlySelected: boolean;
+  onOnlySelectedChange: (v: boolean) => void;
   onSelect: (s: Set<number>) => void;
   onAnchorChange: (id: number | null) => void;
   onFocus: (id: number) => void;
@@ -28,13 +30,14 @@ export default function ZoneList({
   selected,
   anchorId,
   multiMode,
+  onlySelected,
+  onOnlySelectedChange,
   onSelect,
   onAnchorChange,
   onFocus,
 }: Props) {
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<SortKey>('name');
-  const [onlySel, setOnlySel] = useState(false);
   const [shiftDown, setShiftDown] = useState(false);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
@@ -60,14 +63,14 @@ export default function ZoneList({
     const nq = q.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     const l = regions.filter((r) => {
       if (!showRegions || !visibleTipos.has(r.tipo)) return false;
-      if (onlySel && !selected.has(r.id)) return false;
+      if (onlySelected && !selected.has(r.id)) return false;
       if (!nq) return true;
       return `${r.name} ${r.tipo}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(nq);
     });
     if (sort === 'name') l.sort((a, b) => a.name.localeCompare(b.name, 'es', { numeric: true }));
     else l.sort((a, b) => (regionStats[b.id]?.[sort] ?? 0) - (regionStats[a.id]?.[sort] ?? 0));
     return l;
-  }, [regions, regionStats, visibleTipos, showRegions, q, sort, onlySel, selected]);
+  }, [regions, regionStats, visibleTipos, showRegions, q, sort, onlySelected, selected]);
 
   const hiddenSelected = useMemo(() => [...selected].filter((id) => !list.some((r) => r.id === id)).length, [selected, list]);
 
@@ -222,9 +225,14 @@ export default function ZoneList({
               </button>
             ))}
           </div>
-          <label className="flex cursor-pointer items-center gap-1.5">
-            <input type="checkbox" className="accent-indigo-500" checked={onlySel} onChange={(e) => setOnlySel(e.target.checked)} />
-            Solo seleccionadas
+          <label className="flex cursor-pointer items-center gap-1.5" title="Muestra solo las zonas seleccionadas en la lista y en el mapa">
+            <input
+              type="checkbox"
+              className="accent-yellow-400"
+              checked={onlySelected}
+              onChange={(e) => onOnlySelectedChange(e.target.checked)}
+            />
+            <span className={onlySelected ? 'font-medium text-yellow-300' : ''}>Solo seleccionadas</span>
           </label>
         </div>
       </div>
