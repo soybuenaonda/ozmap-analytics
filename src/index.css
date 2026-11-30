@@ -1,0 +1,237 @@
+@import "tailwindcss";
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: #020617;
+  color: #f1f5f9;
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.maplibregl-map {
+  width: 100%;
+  height: 100%;
+}
+
+/* Scrollbar limpia */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.45);
+}
+
+/* Animación de toast */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.toast-in {
+  animation: toast-in 0.18s ease-out both;
+}
+
+/* Controles MapLibre */
+.maplibregl-ctrl-group {
+  background: rgba(15, 23, 42, 0.9) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  backdrop-filter: blur(8px);
+  border-radius: 10px !important;
+  overflow: hidden;
+  box-shadow: 0 10px 25px rgba(2, 6, 23, 0.45) !important;
+}
+.maplibregl-ctrl-group button {
+  filter: invert(1) hue-rotate(180deg);
+}
+.maplibregl-ctrl-group button + button {
+  border-top: 1px solid rgba(0, 0, 0, 0.25) !important;
+}
+.maplibregl-ctrl-scale {
+  background: rgba(15, 23, 42, 0.85) !important;
+  border-color: rgba(255, 255, 255, 0.35) !important;
+  color: #e2e8f0 !important;
+  border-radius: 4px;
+  font-size: 10px !important;
+}
+
+/* Tooltips de zona (hover) */
+.zone-tip .maplibregl-popup-content {
+  background: rgba(15, 23, 42, 0.94);
+  color: #f1f5f9;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  padding: 8px 10px;
+  box-shadow: 0 12px 28px rgba(2, 6, 23, 0.55);
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+}
+.zone-tip .maplibregl-popup-tip {
+  border-top-color: rgba(15, 23, 42, 0.94) !important;
+  border-bottom-color: rgba(15, 23, 42, 0.94) !important;
+}
+.zt-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.zt-head i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+}
+.zt-tipo {
+  margin-top: 2px;
+  font-size: 11px;
+  color: #94a3b8;
+}
+.zt-sel {
+  color: #facc15;
+  font-weight: 600;
+}
+.zt-stats {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+.zt-stats b {
+  color: #ffffff;
+}
+.zt-hint {
+  margin-top: 5px;
+  font-size: 10px;
+  color: #64748b;
+}
+
+/* Popups de punto (condominio / prospecto) */
+.point-pop .maplibregl-popup-content {
+  background: rgba(15, 23, 42, 0.96);
+  color: #f1f5f9;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  padding: 12px;
+  box-shadow: 0 18px 40px rgba(2, 6, 23, 0.65);
+  backdrop-filter: blur(10px);
+}
+.point-pop .maplibregl-popup-close-button {
+  color: #94a3b8;
+  font-size: 18px;
+  padding: 4px 8px;
+}
+.point-pop .maplibregl-popup-close-button:hover {
+  color: #ffffff;
+  background: transparent;
+}
+.point-pop .maplibregl-popup-tip {
+  border-top-color: rgba(15, 23, 42, 0.96) !important;
+  border-bottom-color: rgba(15, 23, 42, 0.96) !important;
+}
+.pp {
+  min-width: 220px;
+  font-size: 12px;
+}
+.pp-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #fff;
+  background: var(--c, #6366f1);
+  padding: 2px 7px;
+  border-radius: 9999px;
+}
+.pp-title {
+  margin-top: 6px;
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.25;
+}
+.pp-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin: 8px 0;
+  padding: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 8px;
+  text-align: center;
+}
+.pp-grid b {
+  display: block;
+  font-size: 13px;
+  color: #fff;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+}
+.pp-grid span {
+  font-size: 10px;
+  color: #94a3b8;
+}
+.pp-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2.5px 0;
+  font-size: 11px;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.06);
+}
+.pp-row span {
+  color: #94a3b8;
+  flex-shrink: 0;
+}
+.pp-row b {
+  color: #e2e8f0;
+  font-weight: 500;
+  text-align: right;
+  word-break: break-word;
+}
+.pp-zones {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.pp-zones.muted {
+  font-size: 11px;
+  color: #64748b;
+  font-style: italic;
+}
+.pp-zones span {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.07);
+  border-left: 3px solid var(--c, #6366f1);
+  color: #e2e8f0;
+}
