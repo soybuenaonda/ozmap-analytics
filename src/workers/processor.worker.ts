@@ -7,17 +7,22 @@ import * as XLSX from 'xlsx';
 import Flatbush from 'flatbush';
 import type { Condo, Duct, Pole, Prospect, ProcessResult, Region, WorkerFile, WorkerIn, WorkerOut } from '../types';
 import {
+  applyOrderToLine,
+  applyOrderToRings,
+  buildCoordRef,
+  detectCoordOrder,
   lineBBox,
   lineIntersectsRings,
   normKey,
   parseColor,
   parseCoord,
-  parseLinePoints,
-  parsePolygon,
+  parseRawLinePoints,
+  parseRawPolygon,
   pointInRings,
   ringsArea,
   ringsBBox,
   validLatLng,
+  type CoordRef,
 } from '../lib/geo';
 
 const ctx = self as unknown as {
@@ -74,8 +79,8 @@ function fmtDate(v: unknown): string {
 
 /* ---------------------------------------------------------------- Regiones */
 
-function parseRegions(file: WorkerFile, w: Warnings, stats: ProcessResult['stats']): Region[] {
-  progress('Leyendo Regiones…', 2, true);
+function parseRegions(file: WorkerFile, w: Warnings, stats: ProcessResult['stats'], coordRef: CoordRef | null): Region[] {
+  progress('Leyendo Regiones…', 44, true);
   const isExcel = /\.(xlsx|xls|ods)$/i.test(file.name);
   let rows: Record<string, unknown>[];
   if (isExcel) {
@@ -98,15 +103,47 @@ function parseRegions(file: WorkerFile, w: Warnings, stats: ProcessResult['stats
     rows = res.data;
   }
 
-  const out: Region[] = [];
-  rows.forEach((row, i) => {
+  // 1) Parsear anillos crudos conservando el orden original del archivo
+  const parsedRows = rows.map((row, i) => {
     stats.regionsRead++;
-    const name = str(row['nombre']) || `Región sin nombre ${i + 1}`;
-    const { rings, bad } = parsePolygon(row['poligono']);
+    const name = str(row['nombre']).replace(/\s+/g, ' ') || `Región sin nombre ${i + 1}`;
+    const raw = parseRawPolygon(row['poligono']);
+    return { row, i, name, rawRings: raw.rings, bad: raw.bad };
+  });
+
+  // 2) Detectar orden general del archivo (lat,lng vs lng,lat) con muestra de vértices
+  const fileSample: [number, number][] = [];
+  for (const item of parsedRows) {
+    for (const ring of item.rawRings) {
+      const step = ring.length > 40 ? Math.ceil(ring.length / 40) : 1;
+      for (let k = 0; k < ring.length; k += step) {
+        fileSample.push(ring[k]);
+        if (fileSample.length >= 2000) break;
+      }
+      if (fileSample.length >= 2000) break;
+    }
+    if (fileSample.length >= 2000) break;
+  }
+  const fileDetect = detectCoordOrder(fileSample, coordRef);
+
+  // 3) Resolver orden por región (permite incluso archivos mixtos) y construir polígonos [lng, lat]
+  const out: Region[] = [];
+  let lngLatCount = 0;
+  for (const { row, i, name, rawRings, bad } of parsedRows) {
+    if (!rawRings.length) {
+      stats.regionsSkipped++;
+      w.push(`Región "${name}" (fila ${i + 2}): polígono vacío o mal formado — omitida.`);
+      continue;
+    }
+    const itemPairs = rawRings.flat();
+    const itemDetect = detectCoordOrder(itemPairs, coordRef);
+    const order = itemDetect.confident ? itemDetect.order : fileDetect.order;
+    if (order === 'lnglat') lngLatCount++;
+    const rings = applyOrderToRings(rawRings, order);
     if (!rings.length) {
       stats.regionsSkipped++;
       w.push(`Región "${name}" (fila ${i + 2}): polígono vacío o mal formado — omitida.`);
-      return;
+      continue;
     }
     if (bad) w.push(`Región "${name}": ${bad} coordenada(s) inválida(s) ignoradas.`);
     const fill = parseColor(row['color'], '#3b82f6', 0.3);
@@ -129,7 +166,12 @@ function parseRegions(file: WorkerFile, w: Warnings, stats: ProcessResult['stats
       prospects: [],
       condos: [],
     });
-  });
+  }
+  if (lngLatCount > 0) {
+    w.push(
+      `Regiones: se detectó formato Longitud,Latitud (lng,lat) en ${lngLatCount} región(es) y se corrigió automáticamente.`,
+    );
+  }
   return out;
 }
 
@@ -180,9 +222,9 @@ const LAT = ['latitud', 'lat', 'latitude'];
 const LNG = ['longitud', 'lng', 'lon', 'long', 'longitude'];
 
 function parseProspects(file: WorkerFile, w: Warnings, stats: ProcessResult['stats']): Prospect[] {
-  progress('Leyendo Prospectos…', 12, true);
+  progress('Leyendo Prospectos…', 4, true);
   const { header, rows } = readSheet(file, ['latitud', 'longitud'], 'Prospectos');
-  progress('Validando coordenadas de Prospectos…', 32, true);
+  progress('Validando coordenadas de Prospectos…', 22, true);
   const c = {
     name: col(header, ['nombre', 'name']),
     lat: col(header, LAT),
@@ -224,7 +266,7 @@ function parseProspects(file: WorkerFile, w: Warnings, stats: ProcessResult['sta
 }
 
 function parseCondos(file: WorkerFile, w: Warnings, stats: ProcessResult['stats']): Condo[] {
-  progress('Leyendo Condominios…', 42, true);
+  progress('Leyendo Condominios…', 28, true);
   const { header, rows } = readSheet(file, ['latitud', 'longitud'], 'Condominios');
   const c = {
     name: col(header, ['nombre', 'name']),
@@ -281,7 +323,7 @@ function parseCondos(file: WorkerFile, w: Warnings, stats: ProcessResult['stats'
 }
 
 function parsePoles(file: WorkerFile, w: Warnings, stats: ProcessResult['stats']): Pole[] {
-  progress('Leyendo Postes…', 48, true);
+  progress('Leyendo Postes…', 36, true);
   const { header, rows } = readSheet(file, ['latitud', 'longitud'], 'Postes');
   const c = {
     name: col(header, ['nombre', 'name']),
@@ -335,7 +377,7 @@ function parsePoles(file: WorkerFile, w: Warnings, stats: ProcessResult['stats']
   return out;
 }
 
-function parseDucts(file: WorkerFile, w: Warnings, stats: ProcessResult['stats']): Duct[] {
+function parseDucts(file: WorkerFile, w: Warnings, stats: ProcessResult['stats'], coordRef: CoordRef | null): Duct[] {
   progress('Leyendo Ductos…', 54, true);
   const { header, rows } = readSheet(file, ['puntos'], 'Ductos');
   const c = {
@@ -355,19 +397,40 @@ function parseDucts(file: WorkerFile, w: Warnings, stats: ProcessResult['stats']
     lengthM: col(header, ['longitud (m)', 'longitud m']),
   };
   const g = (r: unknown[], i: number) => (i < 0 ? '' : r[i]);
-  const out: Duct[] = [];
-  let badCount = 0;
+  const parsedRows: { r: unknown[]; i: number; name: string; pairs: [number, number][]; bad: number }[] = [];
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
     if (!r || r.every((v) => v === '' || v == null)) continue;
     stats.ductsRead++;
-    const name = str(g(r, c.name)) || `Ducto ${out.length + 1}`;
-    const { coords, bad } = parseLinePoints(g(r, c.points));
+    const name = str(g(r, c.name)).replace(/\s+/g, ' ') || `Ducto ${parsedRows.length + 1}`;
+    const raw = parseRawLinePoints(g(r, c.points));
+    parsedRows.push({ r, i, name, pairs: raw.pairs, bad: raw.bad });
+  }
+
+  const fileSample: [number, number][] = [];
+  for (const item of parsedRows) {
+    const step = item.pairs.length > 20 ? Math.ceil(item.pairs.length / 20) : 1;
+    for (let k = 0; k < item.pairs.length; k += step) {
+      fileSample.push(item.pairs[k]);
+      if (fileSample.length >= 2000) break;
+    }
+    if (fileSample.length >= 2000) break;
+  }
+  const fileDetect = detectCoordOrder(fileSample, coordRef);
+
+  const out: Duct[] = [];
+  let badCount = 0;
+  let lngLatCount = 0;
+  for (const { r, i, name, pairs, bad } of parsedRows) {
+    const itemDetect = detectCoordOrder(pairs, coordRef);
+    const order = itemDetect.confident ? itemDetect.order : fileDetect.order;
+    const coords = applyOrderToLine(pairs, order);
     if (coords.length < 2) {
       stats.ductsSkipped++;
       if (badCount++ < 25) w.push(`Ducto "${name}" (fila ${i + 2}): puntos vacíos o menos de 2 coordenadas válidas — omitido.`);
       continue;
     }
+    if (order === 'lnglat') lngLatCount++;
     if (bad && badCount < 25) w.push(`Ducto "${name}": ${bad} coordenada(s) inválida(s) ignoradas.`);
     out.push({
       id: out.length,
@@ -390,6 +453,9 @@ function parseDucts(file: WorkerFile, w: Warnings, stats: ProcessResult['stats']
     });
   }
   if (badCount > 25) w.push(`Ductos: ${badCount - 25} fila(s) adicionales con geometría inválida omitidas.`);
+  if (lngLatCount > 0) {
+    w.push(`Ductos: se detectó formato Longitud,Latitud (lng,lat) en ${lngLatCount} ducto(s) y se corrigió automáticamente.`);
+  }
   return out;
 }
 
@@ -448,12 +514,23 @@ function run(msg: WorkerIn): ProcessResult {
     ductsSkipped: 0,
     ms: 0,
   };
-  const regions = msg.regions ? parseRegions(msg.regions, w, stats) : [];
-  progress('Regiones listas', 10, true);
+  // Primero cargamos las capas con columnas explícitas Latitud/Longitud para tener referencia geográfica confiable
   const prospects = msg.prospects ? parseProspects(msg.prospects, w, stats) : [];
   const condos = msg.condos ? parseCondos(msg.condos, w, stats) : [];
   const poles = msg.poles ? parsePoles(msg.poles, w, stats) : [];
-  const ducts = msg.ducts ? parseDucts(msg.ducts, w, stats) : [];
+  let coordRef = buildCoordRef([...prospects, ...condos, ...poles]);
+
+  const regions = msg.regions ? parseRegions(msg.regions, w, stats, coordRef) : [];
+  if (msg.regions) progress('Regiones listas', 50, true);
+  if (!coordRef && regions.length) {
+    coordRef = buildCoordRef(
+      regions.map((r) => ({
+        lng: (r.bbox[0] + r.bbox[2]) / 2,
+        lat: (r.bbox[1] + r.bbox[3]) / 2,
+      })),
+    );
+  }
+  const ducts = msg.ducts ? parseDucts(msg.ducts, w, stats, coordRef) : [];
 
   if (regions.length && (prospects.length || condos.length || poles.length || ducts.length)) {
     progress('Construyendo índice espacial…', 60, true);

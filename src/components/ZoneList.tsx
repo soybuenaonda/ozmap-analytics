@@ -193,21 +193,51 @@ export default function ZoneList({
           <div className="flex flex-wrap gap-1">
             {regionTipos
               .filter((t) => visibleTipos.has(t.tipo))
-              .map((t) => (
-                <button
-                  key={t.tipo}
-                  title={`Seleccionar todas las zonas de tipo ${t.tipo} (Ctrl: añadir)`}
-                  onClick={(e) => {
-                    const n = e.ctrlKey || e.metaKey || multiMode ? new Set(selected) : new Set<number>();
-                    regions.forEach((r) => r.tipo === t.tipo && n.add(r.id));
-                    onSelect(n);
-                  }}
-                  className="flex items-center gap-1 rounded-full border border-white/10 px-2 py-0.5 text-[11px] text-slate-400 hover:border-white/25 hover:text-slate-200"
-                >
-                  <i className="h-2 w-2 rounded-full" style={{ background: t.color }} />
-                  {t.tipo}
-                </button>
-              ))}
+              .map((t) => {
+                const hasSelected = regions.some((r) => r.tipo === t.tipo && selected.has(r.id));
+                return (
+                  <div
+                    key={t.tipo}
+                    className={`inline-flex items-center overflow-hidden rounded-full border text-[11px] transition ${
+                      hasSelected
+                        ? 'border-white/20 bg-white/[0.05] text-slate-200'
+                        : 'border-white/10 text-slate-400 hover:border-white/25'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      title={`Seleccionar todas las zonas de tipo ${t.tipo} (Ctrl: añadir)`}
+                      onClick={(e) => {
+                        const n = e.ctrlKey || e.metaKey || multiMode ? new Set(selected) : new Set<number>();
+                        regions.forEach((r) => r.tipo === t.tipo && n.add(r.id));
+                        onSelect(n);
+                      }}
+                      className="flex items-center gap-1 py-0.5 pl-2 pr-1.5 transition hover:bg-white/5 hover:text-slate-100"
+                    >
+                      <i className="h-2 w-2 shrink-0 rounded-full" style={{ background: t.color }} />
+                      <span>{t.tipo}</span>
+                    </button>
+                    <button
+                      type="button"
+                      title={`Desactivar todos los sectores de tipo ${t.tipo}`}
+                      aria-label={`Desactivar todos los sectores de tipo ${t.tipo}`}
+                      onClick={() => {
+                        const n = new Set(selected);
+                        let changed = false;
+                        regions.forEach((r) => {
+                          if (r.tipo === t.tipo && n.delete(r.id)) changed = true;
+                        });
+                        if (!changed) return;
+                        if (anchorId != null && !n.has(anchorId)) onAnchorChange(null);
+                        onSelect(n);
+                      }}
+                      className="flex h-full items-center border-l border-white/10 px-1.5 py-0.5 text-rose-500 transition hover:bg-rose-500/20 hover:text-rose-300"
+                    >
+                      <X className="h-3 w-3 stroke-[2.5]" />
+                    </button>
+                  </div>
+                );
+              })}
           </div>
         )}
 

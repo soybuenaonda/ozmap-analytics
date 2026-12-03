@@ -25,6 +25,13 @@ export function parseCoord(v: unknown): number {
   return Number.isFinite(n) ? n : NaN;
 }
 
+export type CoordOrder = 'latlng' | 'lnglat';
+
+export interface CoordRef {
+  bbox: BBox;
+  center: LngLat;
+}
+
 /**
  * Valida un par lat/lng. Rechaza NaN, (0,0) y fuera de rango.
  * Si detecta lat/lng invertidos (|lat|>90 y |lng|<=90) los corrige.
@@ -37,35 +44,187 @@ export function validLatLng(lat: number, lng: number): [number, number] | null {
   return null;
 }
 
+/** Valida que un par numérico [a, b] sea válido en orden lat,lng o lng,lat sin alterar su orden original. */
+export function parseRawPair(a: number, b: number): [number, number] | null {
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  if (a === 0 && b === 0) return null;
+  const okLatLng = Math.abs(a) <= 90 && Math.abs(b) <= 180;
+  const okLngLat = Math.abs(b) <= 90 && Math.abs(a) <= 180;
+  if (!okLatLng && !okLngLat) return null;
+  return [a, b];
+}
+
+/** Convierte un par crudo [a, b] a [lng, lat] aplicando el orden detectado. */
+export function pairToLngLat(pair: [number, number], order: CoordOrder): LngLat | null {
+  const [a, b] = pair;
+  const ll = order === 'lnglat' ? validLatLng(b, a) : validLatLng(a, b);
+  return ll ? [ll[1], ll[0]] : null;
+}
+
+/** Construye una referencia geográfica robusta (mediana + bbox p2–p98) a partir de puntos con Latitud/Longitud explícitas. */
+export function buildCoordRef(points: readonly { lat: number; lng: number }[]): CoordRef | null {
+  const total = points.length;
+  if (!total) return null;
+  const maxSample = 1000;
+  const step = total > maxSample ? total / maxSample : 1;
+  const lngs: number[] = [];
+  const lats: number[] = [];
+  for (let i = 0; i < total; i += step) {
+    const p = points[Math.floor(i)];
+    lngs.push(p.lng);
+    lats.push(p.lat);
+  }
+  lngs.sort((x, y) => x - y);
+  lats.sort((x, y) => x - y);
+  const n = lngs.length;
+  const lo = n >= 20 ? Math.floor(n * 0.02) : 0;
+  const hi = n >= 20 ? Math.min(n - 1, Math.floor(n * 0.98)) : n - 1;
+  return {
+    bbox: [lngs[lo], lats[lo], lngs[hi], lats[hi]],
+    center: [lngs[Math.floor(n / 2)], lats[Math.floor(n / 2)]],
+  };
+}
+
 /**
- * Parsea la columna "Polígono" de OZMap: "lat,lng;lat,lng;..."
- * (soporta varias partes separadas por "|"). Devuelve anillos cerrados en [lng,lat].
+ * Detecta automáticamente si un conjunto de pares [a, b] viene en orden `lat,lng` o `lng,lat` (GeoJSON/KML).
+ * Criterios por prioridad:
+ * 1. Rango matemático: |coord| > 90 solo puede ser longitud.
+ * 2. Coincidencia/proximidad con puntos de referencia (Prospectos, Condominios, Postes) con columnas Latitud/Longitud explícitas.
+ * 3. Zona polar implausible para redes FTTH (lat < -56° Antártida / lat > 72° Ártico).
  */
-export function parsePolygon(str: unknown): { rings: LngLat[][]; bad: number } {
-  const rings: LngLat[][] = [];
+export function detectCoordOrder(
+  pairs: readonly [number, number][],
+  ref?: CoordRef | null,
+): { order: CoordOrder; confident: boolean; reason: string } {
+  const total = pairs.length;
+  if (!total) return { order: 'latlng', confident: false, reason: '' };
+
+  const maxSample = 2000;
+  const step = total > maxSample ? total / maxSample : 1;
+  let n = 0;
+  let onlyLngLat = 0;
+  let onlyLatLng = 0;
+  let polarA = 0;
+  let polarB = 0;
+  let minA = Infinity;
+  let maxA = -Infinity;
+  let minB = Infinity;
+  let maxB = -Infinity;
+  let sumA = 0;
+  let sumB = 0;
+
+  for (let i = 0; i < total; i += step) {
+    const [a, b] = pairs[Math.floor(i)];
+    n++;
+    if (Math.abs(a) > 90 && Math.abs(b) <= 90) onlyLngLat++;
+    else if (Math.abs(b) > 90 && Math.abs(a) <= 90) onlyLatLng++;
+    if (a < -56 || a > 72) polarA++;
+    if (b < -56 || b > 72) polarB++;
+    if (a < minA) minA = a;
+    if (a > maxA) maxA = a;
+    if (b < minB) minB = b;
+    if (b > maxB) maxB = b;
+    sumA += a;
+    sumB += b;
+  }
+
+  // 1. Prueba matemática por rango > 90°
+  if (onlyLngLat > 0 && onlyLngLat >= onlyLatLng) {
+    return { order: 'lnglat', confident: true, reason: 'primera coordenada fuera de [-90, 90]' };
+  }
+  if (onlyLatLng > 0 && onlyLatLng > onlyLngLat) {
+    return { order: 'latlng', confident: true, reason: 'segunda coordenada fuera de [-90, 90]' };
+  }
+
+  // 2. Validación cruzada contra puntos con Latitud/Longitud explícitas
+  if (ref) {
+    const meanA = sumA / n;
+    const meanB = sumB / n;
+    const ovLatLng = !(maxB < ref.bbox[0] || minB > ref.bbox[2] || maxA < ref.bbox[1] || minA > ref.bbox[3]);
+    const ovLngLat = !(maxA < ref.bbox[0] || minA > ref.bbox[2] || maxB < ref.bbox[1] || minB > ref.bbox[3]);
+    if (ovLngLat && !ovLatLng) {
+      return { order: 'lnglat', confident: true, reason: 'coincidencia con ubicación de puntos cargados' };
+    }
+    if (ovLatLng && !ovLngLat) {
+      return { order: 'latlng', confident: true, reason: 'coincidencia con ubicación de puntos cargados' };
+    }
+    const dLatLng = Math.hypot(meanB - ref.center[0], meanA - ref.center[1]);
+    const dLngLat = Math.hypot(meanA - ref.center[0], meanB - ref.center[1]);
+    if (dLngLat < dLatLng * 0.5 && dLatLng - dLngLat > 0.5) {
+      return { order: 'lnglat', confident: true, reason: 'proximidad a puntos cargados' };
+    }
+    if (dLatLng < dLngLat * 0.5 && dLngLat - dLatLng > 0.5) {
+      return { order: 'latlng', confident: true, reason: 'proximidad a puntos cargados' };
+    }
+  }
+
+  // 3. Zona polar (Antártida < -56° o Ártico > 72°)
+  const fracPolarA = polarA / n;
+  const fracPolarB = polarB / n;
+  if (fracPolarA > 0.5 && fracPolarB < 0.1) {
+    return { order: 'lnglat', confident: true, reason: 'coordenadas caerían en zona polar como lat,lng' };
+  }
+  if (fracPolarB > 0.5 && fracPolarA < 0.1) {
+    return { order: 'latlng', confident: true, reason: 'coordenadas caerían en zona polar como lng,lat' };
+  }
+
+  return { order: 'latlng', confident: false, reason: 'orden estándar lat,lng' };
+}
+
+/** Extrae tokens de pares numéricos [a, b] de una cadena de coordenadas soportando "a,b;a,b", "a;b,a;b" y "a,b[,alt] a,b[,alt]". */
+function parseRawPairSequence(raw: string): { pairs: [number, number][]; bad: number } {
+  const pairs: [number, number][] = [];
+  let bad = 0;
+  const trimmed = raw.trim();
+  if (!trimmed) return { pairs, bad };
+
+  let tokens: string[];
+  let coordSep: string;
+
+  if (trimmed.includes(';')) {
+    const commaParts = trimmed.split(',').map((s) => s.trim()).filter(Boolean);
+    const semiParts = trimmed.split(';').map((s) => s.trim()).filter(Boolean);
+    const isSemiCoord =
+      commaParts.length > 0 && commaParts.every((p) => p.includes(';'))
+        ? true
+        : semiParts.length > 0 && semiParts.every((p) => p.includes(','))
+          ? false
+          : semiParts.length >= commaParts.length;
+    tokens = isSemiCoord ? commaParts : semiParts;
+    coordSep = isSemiCoord ? ';' : ',';
+  } else {
+    tokens = trimmed.split(/\s+/).filter(Boolean);
+    coordSep = ',';
+  }
+
+  for (const t of tokens) {
+    const bits = t.split(coordSep);
+    if (bits.length !== 2 && bits.length !== 3) {
+      bad++;
+      continue;
+    }
+    const pair = parseRawPair(parseCoord(bits[0]), parseCoord(bits[1]));
+    if (!pair) {
+      bad++;
+      continue;
+    }
+    const last = pairs[pairs.length - 1];
+    if (last && last[0] === pair[0] && last[1] === pair[1]) continue;
+    pairs.push(pair);
+  }
+  return { pairs, bad };
+}
+
+/** Parsea la columna "Polígono" manteniendo el orden crudo [a, b] de cada vértice antes de resolver lat,lng vs lng,lat. */
+export function parseRawPolygon(str: unknown): { rings: [number, number][][]; bad: number } {
+  const rings: [number, number][][] = [];
   let bad = 0;
   const raw = String(str ?? '').trim();
   if (!raw) return { rings, bad };
   for (const part of raw.split('|')) {
-    const ring: LngLat[] = [];
-    for (const pair of part.split(';')) {
-      const t = pair.trim();
-      if (!t) continue;
-      const bits = t.split(',');
-      if (bits.length !== 2) {
-        bad++;
-        continue;
-      }
-      const ll = validLatLng(parseCoord(bits[0]), parseCoord(bits[1]));
-      if (!ll) {
-        bad++;
-        continue;
-      }
-      const p: LngLat = [ll[1], ll[0]];
-      const last = ring[ring.length - 1];
-      if (last && last[0] === p[0] && last[1] === p[1]) continue;
-      ring.push(p);
-    }
+    const res = parseRawPairSequence(part);
+    bad += res.bad;
+    const ring = res.pairs;
     if (ring.length > 1) {
       const f = ring[0];
       const l = ring[ring.length - 1];
@@ -79,6 +238,42 @@ export function parsePolygon(str: unknown): { rings: LngLat[][]; bad: number } {
     }
   }
   return { rings, bad };
+}
+
+/** Convierte anillos crudos [a, b] a anillos [lng, lat] cerrados según el orden especificado. */
+export function applyOrderToRings(rawRings: readonly [number, number][][], order: CoordOrder): LngLat[][] {
+  const rings: LngLat[][] = [];
+  for (const rawRing of rawRings) {
+    const ring: LngLat[] = [];
+    for (const pair of rawRing) {
+      const p = pairToLngLat(pair, order);
+      if (!p) continue;
+      const last = ring[ring.length - 1];
+      if (last && last[0] === p[0] && last[1] === p[1]) continue;
+      ring.push(p);
+    }
+    if (ring.length > 1) {
+      const f = ring[0];
+      const l = ring[ring.length - 1];
+      if (f[0] === l[0] && f[1] === l[1]) ring.pop();
+    }
+    if (ring.length >= 3) {
+      ring.push([ring[0][0], ring[0][1]]);
+      rings.push(ring);
+    }
+  }
+  return rings;
+}
+
+/**
+ * Parsea la columna "Polígono" de OZMap soportando tanto "lat,lng;lat,lng;..." como "lng,lat;lng,lat;..."
+ * (y varias partes separadas por "|"). Devuelve anillos cerrados en [lng,lat].
+ */
+export function parsePolygon(str: unknown, order?: CoordOrder, ref?: CoordRef | null): { rings: LngLat[][]; bad: number; order: CoordOrder } {
+  const { rings: rawRings, bad } = parseRawPolygon(str);
+  const flat = rawRings.flat();
+  const resolvedOrder = order ?? detectCoordOrder(flat, ref).order;
+  return { rings: applyOrderToRings(rawRings, resolvedOrder), bad, order: resolvedOrder };
 }
 
 /** Point-in-polygon (ray casting, regla par-impar). Soporta multipolígonos y huecos. */
@@ -243,50 +438,35 @@ export function ringsContainBox(box: BBox, rings: LngLat[][]): boolean {
   );
 }
 
-/**
- * Parsea la columna "Puntos" de Ductos de OZMap.
- * Soporta tanto "lat;lng,lat;lng,..." (formato estándar de ductos OZMap)
- * como "lat,lng;lat,lng;..." y devuelve coordenadas [lng,lat].
- */
-export function parseLinePoints(str: unknown): { coords: LngLat[]; bad: number } {
-  const coords: LngLat[] = [];
-  let bad = 0;
+/** Parsea la columna "Puntos" de Ductos manteniendo el orden crudo [a, b] antes de resolver lat/lng vs lng/lat. */
+export function parseRawLinePoints(str: unknown): { pairs: [number, number][]; bad: number } {
   const raw = String(str ?? '').trim();
-  if (!raw) return { coords, bad };
+  if (!raw) return { pairs: [], bad: 0 };
+  return parseRawPairSequence(raw);
+}
 
-  // Detectar formato:
-  // "lat;lng,lat;lng" -> todos los fragmentos separados por ',' contienen ';' (y hay >= ';' que ',')
-  // "lat,lng;lat,lng" -> todos los fragmentos separados por ';' contienen ','
-  const commaParts = raw.split(',').map((s) => s.trim()).filter(Boolean);
-  const semiParts = raw.split(';').map((s) => s.trim()).filter(Boolean);
-  const isSemiCoord =
-    commaParts.length > 0 && commaParts.every((p) => p.includes(';'))
-      ? true
-      : semiParts.length > 0 && semiParts.every((p) => p.includes(','))
-        ? false
-        : semiParts.length >= commaParts.length;
-  const pairSep = isSemiCoord ? ',' : ';';
-  const coordSep = isSemiCoord ? ';' : ',';
-
-  for (const part of raw.split(pairSep)) {
-    const t = part.trim();
-    if (!t) continue;
-    const bits = t.split(coordSep);
-    if (bits.length !== 2) {
-      bad++;
-      continue;
-    }
-    const ll = validLatLng(parseCoord(bits[0]), parseCoord(bits[1]));
-    if (!ll) {
-      bad++;
-      continue;
-    }
-    const p: LngLat = [ll[1], ll[0]];
+/** Convierte pares crudos [a, b] de una polilínea a [lng, lat] según el orden detectado. */
+export function applyOrderToLine(pairs: readonly [number, number][], order: CoordOrder): LngLat[] {
+  const coords: LngLat[] = [];
+  for (const pair of pairs) {
+    const p = pairToLngLat(pair, order);
+    if (!p) continue;
     const last = coords[coords.length - 1];
     if (last && last[0] === p[0] && last[1] === p[1]) continue;
     coords.push(p);
   }
-  return { coords, bad };
+  return coords;
+}
+
+/**
+ * Parsea la columna "Puntos" de Ductos de OZMap.
+ * Soporta tanto "lat;lng,lat;lng,..." como "lat,lng;lat,lng;..." y su variante invertida lng,lat,
+ * devolviendo coordenadas [lng,lat].
+ */
+export function parseLinePoints(str: unknown, order?: CoordOrder, ref?: CoordRef | null): { coords: LngLat[]; bad: number; order: CoordOrder } {
+  const { pairs, bad } = parseRawLinePoints(str);
+  const resolvedOrder = order ?? detectCoordOrder(pairs, ref).order;
+  return { coords: applyOrderToLine(pairs, resolvedOrder), bad, order: resolvedOrder };
 }
 
 export function lineBBox(coords: LngLat[]): BBox {
