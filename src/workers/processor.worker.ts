@@ -166,6 +166,7 @@ function parseRegions(file: WorkerFile, w: Warnings, stats: ProcessResult['stats
       prospects: [],
       condos: [],
       poles: [],
+      ducts: [],
     });
   }
   if (lngLatCount > 0) {
@@ -493,7 +494,10 @@ function spatialJoinDucts(regions: Region[], index: Flatbush, ducts: Duct[], bas
     const cands = index.search(d.bbox[0], d.bbox[1], d.bbox[2], d.bbox[3]);
     for (const rid of cands) {
       const reg = regions[rid];
-      if (lineIntersectsRings(d.coords, reg.bbox, reg.rings)) d.zones.push(rid);
+      if (lineIntersectsRings(d.coords, reg.bbox, reg.rings)) {
+        reg.ducts.push(i);
+        d.zones.push(rid);
+      }
     }
     if ((i & 255) === 0) progress(`Cruzando ductos con zonas ${i.toLocaleString('es')} / ${n.toLocaleString('es')}`, base + (span * i) / Math.max(1, n));
   }

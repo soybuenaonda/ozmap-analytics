@@ -76,16 +76,23 @@ export default function MetricsPanel({
   const sumRaw = useMemo(() => {
     let p = 0;
     let c = 0;
+    let poles = 0;
+    let ducts = 0;
     for (const r of rows) {
       p += r.s.p;
       c += r.s.c;
+      poles += r.s.poles;
+      ducts += r.s.ducts;
     }
-    return { p, c };
+    return { p, c, poles, ducts };
   }, [rows]);
 
   const globalStats = useMemo(() => (data ? computeGlobalStats(data, cats) : null), [data, cats]);
 
-  const hasOverlap = union != null && rows.length > 1 && (sumRaw.p !== union.p || sumRaw.c !== union.c);
+  const hasOverlap =
+    union != null &&
+    rows.length > 1 &&
+    (sumRaw.p !== union.p || sumRaw.c !== union.c || sumRaw.poles !== union.poles || sumRaw.ducts !== union.ducts);
 
   const activeCondoTipos = useMemo(() => {
     if (!union) return condoTipos;

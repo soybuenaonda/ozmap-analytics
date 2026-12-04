@@ -53,7 +53,7 @@ export const isCC = (tipo: string) => normKey(tipo).includes('comercial');
 /* ----------------------------------------------------------- Estadísticas */
 
 export function emptyStats(): ZoneStats {
-  return { p: 0, pyme: 0, ep: 0, std: 0, c: 0, cc: 0, otherC: 0, poles: 0, byTipo: {} };
+  return { p: 0, pyme: 0, ep: 0, std: 0, c: 0, cc: 0, otherC: 0, poles: 0, ducts: 0, byTipo: {} };
 }
 
 function addProspect(s: ZoneStats, cat: number) {
@@ -76,6 +76,7 @@ export function computeRegionStats(data: ProcessResult, cats: Uint8Array): ZoneS
     for (const i of r.prospects) addProspect(s, cats[i]);
     for (const i of r.condos) addCondo(s, data.condos[i]);
     s.poles = r.poles.length;
+    s.ducts = r.ducts.length;
     return s;
   });
 }
@@ -86,6 +87,7 @@ export function computeUnionStats(ids: number[], data: ProcessResult, cats: Uint
   const pm = new Uint8Array(data.prospects.length);
   const cm = new Uint8Array(data.condos.length);
   const pom = new Uint8Array(data.poles.length);
+  const dm = new Uint8Array(data.ducts.length);
   for (const id of ids) {
     const r = data.regions[id];
     if (!r) continue;
@@ -104,6 +106,11 @@ export function computeUnionStats(ids: number[], data: ProcessResult, cats: Uint
         pom[i] = 1;
         s.poles++;
       }
+    for (const i of r.ducts)
+      if (!dm[i]) {
+        dm[i] = 1;
+        s.ducts++;
+      }
   }
   return s;
 }
@@ -113,6 +120,7 @@ export function computeGlobalStats(data: ProcessResult, cats: Uint8Array) {
   let pOutside = 0;
   let cOutside = 0;
   let polesOutside = 0;
+  let ductsOutside = 0;
   data.prospects.forEach((p, i) => {
     addProspect(s, cats[i]);
     if (!p.zones.length) pOutside++;
@@ -125,5 +133,9 @@ export function computeGlobalStats(data: ProcessResult, cats: Uint8Array) {
     s.poles++;
     if (!po.zones.length) polesOutside++;
   });
-  return { ...s, pOutside, cOutside, polesOutside };
+  data.ducts.forEach((du) => {
+    s.ducts++;
+    if (!du.zones.length) ductsOutside++;
+  });
+  return { ...s, pOutside, cOutside, polesOutside, ductsOutside };
 }

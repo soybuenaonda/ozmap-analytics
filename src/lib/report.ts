@@ -19,6 +19,8 @@ export const REPORT_HEADERS = [
   'PYMES',
   'Entes Público',
   'Centro Comercial',
+  'Postes',
+  'Ductos',
 ];
 
 const clean = (s: string) => s.replace(/[\t\r\n]+/g, ' ').trim();
@@ -31,9 +33,11 @@ export const rowVals = (zona: string, s: ZoneStats): (string | number)[] => [
   s.pyme,
   s.ep,
   s.cc,
+  s.poles,
+  s.ducts,
 ];
 
-/** Tabla TSV: se pega directo en Excel / Google Sheets con las 7 columnas exactas. */
+/** Tabla TSV: se pega directo en Excel / Google Sheets con las 9 columnas exactas. */
 export function reportTSV(rows: ReportRow[], total: ZoneStats): string {
   const lines = [REPORT_HEADERS.join('\t'), ...rows.map((r) => rowVals(r.zona, r.s).join('\t'))];
   if (rows.length > 1) lines.push(rowVals('TOTAL (sin duplicados)', total).join('\t'));
@@ -47,12 +51,14 @@ export function reportWhatsApp(rows: ReportRow[], total: ZoneStats): string {
     out.push(`*${clean(r.zona)}*`);
     out.push(`• HP: ${r.s.p} | PYMES: ${r.s.pyme} | Entes Público: ${r.s.ep}`);
     out.push(`• Condominios: ${r.s.c} (HP Condominios: ${r.s.c * HP_PER_CONDO}) | C. Comercial: ${r.s.cc}`);
+    out.push(`• Postes: ${r.s.poles} | Ductos: ${r.s.ducts}`);
     out.push('');
   }
   if (rows.length > 1) {
     out.push('*TOTAL CONSOLIDADO*');
     out.push(`• HP: ${total.p} | PYMES: ${total.pyme} | Entes Público: ${total.ep}`);
     out.push(`• Condominios: ${total.c} (HP Condominios: ${total.c * HP_PER_CONDO}) | C. Comercial: ${total.cc}`);
+    out.push(`• Postes: ${total.poles} | Ductos: ${total.ducts}`);
   }
   return out.join('\n').trim();
 }
@@ -64,17 +70,17 @@ export function breakdownTSV(rows: ReportRow[], label: string, get: (s: ZoneStat
   return lines.join('\n');
 }
 
-/** Exporta un libro Excel con la estructura exacta: SECTOR | HP | CONDOMINIOS | HP CONDOMINIOS | PYMES | Entes Público | Centro Comercial. */
+/** Exporta un libro Excel con la estructura exacta: SECTOR | HP | CONDOMINIOS | HP CONDOMINIOS | PYMES | Entes Público | Centro Comercial | Postes | Ductos. */
 export async function exportExcel(rows: ReportRow[], total: ZoneStats, data: ProcessResult, cats: Uint8Array) {
   const XLSX = await import('xlsx');
 
-  // Hoja 1: Reporte con las 7 columnas exactas
+  // Hoja 1: Reporte con las 9 columnas exactas
   const aoa: (string | number)[][] = [REPORT_HEADERS, ...rows.map((r) => rowVals(r.zona, r.s))];
   if (rows.length > 1) aoa.push(rowVals('TOTAL (sin duplicados)', total));
 
   const ws1 = XLSX.utils.aoa_to_sheet(aoa);
 
-  // Fórmula =C{row}*16 en HP CONDOMINIOS + formato numérico #,##0 en columnas B..G
+  // Fórmula =C{row}*16 en HP CONDOMINIOS + formato numérico #,##0 en columnas B..I
   for (let rIdx = 1; rIdx < aoa.length; rIdx++) {
     const excelRow = rIdx + 1;
     for (let cIdx = 1; cIdx < REPORT_HEADERS.length; cIdx++) {
@@ -96,6 +102,8 @@ export async function exportExcel(rows: ReportRow[], total: ZoneStats, data: Pro
     { wch: 12 }, // PYMES
     { wch: 16 }, // Entes Público
     { wch: 18 }, // Centro Comercial
+    { wch: 12 }, // Postes
+    { wch: 12 }, // Ductos
   ];
   ws1['!autofilter'] = {
     ref: XLSX.utils.encode_range({

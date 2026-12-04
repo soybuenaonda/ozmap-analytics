@@ -609,7 +609,7 @@ export default function MapView(props: MapViewProps) {
         .setHTML(
           `<div class="zt"><div class="zt-head"><i style="background:${r.fill}"></i><b>${escapeHtml(r.name)}</b></div>
           <div class="zt-tipo">${escapeHtml(r.tipo)}${p.selected.has(id) ? ' · <span class="zt-sel">Seleccionada</span>' : ''}</div>
-          ${s ? `<div class="zt-stats"><span><b>${fmt(s.p)}</b> prospectos</span><span><b>${fmt(s.pyme)}</b> PYME · <b>${fmt(s.ep)}</b> EP</span><span><b>${fmt(s.c)}</b> condominios${s.cc ? ` · <b>${fmt(s.cc)}</b> C.C.` : ''}</span><span><b>${fmt(s.poles)}</b> postes</span></div>` : ''}
+          ${s ? `<div class="zt-stats"><span><b>${fmt(s.p)}</b> prospectos</span><span><b>${fmt(s.pyme)}</b> PYME · <b>${fmt(s.ep)}</b> EP</span><span><b>${fmt(s.c)}</b> condominios${s.cc ? ` · <b>${fmt(s.cc)}</b> C.C.` : ''}</span><span><b>${fmt(s.poles)}</b> postes · <b>${fmt(s.ducts)}</b> ductos</span></div>` : ''}
           <div class="zt-hint">Clic: elegir · Ctrl: añadir · Shift+clic: rango · Shift+arrastrar: recuadro</div></div>`,
         )
         .addTo(map);
