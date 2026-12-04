@@ -165,6 +165,7 @@ function parseRegions(file: WorkerFile, w: Warnings, stats: ProcessResult['stats
       area: ringsArea(rings),
       prospects: [],
       condos: [],
+      poles: [],
     });
   }
   if (lngLatCount > 0) {
@@ -465,7 +466,7 @@ function spatialJoinPoints(
   regions: Region[],
   index: Flatbush,
   points: (Prospect | Condo | Pole)[],
-  regionKey: 'prospects' | 'condos' | null,
+  regionKey: 'prospects' | 'condos' | 'poles' | null,
   label: string,
   base: number,
   span: number,
@@ -539,7 +540,7 @@ function run(msg: WorkerIn): ProcessResult {
     index.finish();
     if (prospects.length) spatialJoinPoints(regions, index, prospects, 'prospects', 'Cruzando prospectos con zonas', 62, 24);
     if (condos.length) spatialJoinPoints(regions, index, condos, 'condos', 'Cruzando condominios con zonas', 86, 4);
-    if (poles.length) spatialJoinPoints(regions, index, poles, null, 'Cruzando postes con zonas', 90, 6);
+    if (poles.length) spatialJoinPoints(regions, index, poles, 'poles', 'Cruzando postes con zonas', 90, 6);
     if (ducts.length) spatialJoinDucts(regions, index, ducts, 96, 3);
   }
   if (msg.regions && !regions.length) w.push('No se encontró ninguna región válida en el archivo de Regiones.');

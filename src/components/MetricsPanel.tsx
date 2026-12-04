@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import type { ProcessResult, TipoInfo, ZoneStats } from '../types';
 import { CAT_COLORS } from '../lib/colors';
-import { computeGlobalStats, computeUnionStats, isCC } from '../lib/analytics';
+import { computeGlobalStats, computeUnionStats, emptyStats, isCC } from '../lib/analytics';
 import { fmt } from '../lib/format';
 import { breakdownTSV, exportExcel, HP_PER_CONDO, reportTSV, reportWhatsApp, rowVals, type ReportRow } from '../lib/report';
 import CopyButton from './CopyButton';
@@ -64,7 +64,7 @@ export default function MetricsPanel({
       id,
       zona: data.regions[id].name,
       tipo: data.regions[id].tipo,
-      s: regionStats[id] ?? { p: 0, pyme: 0, ep: 0, std: 0, c: 0, cc: 0, otherC: 0, byTipo: {} },
+      s: regionStats[id] ?? emptyStats(),
     }));
   }, [data, selectedIds, regionStats]);
 

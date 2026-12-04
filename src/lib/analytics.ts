@@ -53,7 +53,7 @@ export const isCC = (tipo: string) => normKey(tipo).includes('comercial');
 /* ----------------------------------------------------------- Estadísticas */
 
 export function emptyStats(): ZoneStats {
-  return { p: 0, pyme: 0, ep: 0, std: 0, c: 0, cc: 0, otherC: 0, byTipo: {} };
+  return { p: 0, pyme: 0, ep: 0, std: 0, c: 0, cc: 0, otherC: 0, poles: 0, byTipo: {} };
 }
 
 function addProspect(s: ZoneStats, cat: number) {
@@ -75,6 +75,7 @@ export function computeRegionStats(data: ProcessResult, cats: Uint8Array): ZoneS
     const s = emptyStats();
     for (const i of r.prospects) addProspect(s, cats[i]);
     for (const i of r.condos) addCondo(s, data.condos[i]);
+    s.poles = r.poles.length;
     return s;
   });
 }
@@ -84,6 +85,7 @@ export function computeUnionStats(ids: number[], data: ProcessResult, cats: Uint
   const s = emptyStats();
   const pm = new Uint8Array(data.prospects.length);
   const cm = new Uint8Array(data.condos.length);
+  const pom = new Uint8Array(data.poles.length);
   for (const id of ids) {
     const r = data.regions[id];
     if (!r) continue;
@@ -97,6 +99,11 @@ export function computeUnionStats(ids: number[], data: ProcessResult, cats: Uint
         cm[i] = 1;
         addCondo(s, data.condos[i]);
       }
+    for (const i of r.poles)
+      if (!pom[i]) {
+        pom[i] = 1;
+        s.poles++;
+      }
   }
   return s;
 }
@@ -105,6 +112,7 @@ export function computeGlobalStats(data: ProcessResult, cats: Uint8Array) {
   const s = emptyStats();
   let pOutside = 0;
   let cOutside = 0;
+  let polesOutside = 0;
   data.prospects.forEach((p, i) => {
     addProspect(s, cats[i]);
     if (!p.zones.length) pOutside++;
@@ -113,5 +121,9 @@ export function computeGlobalStats(data: ProcessResult, cats: Uint8Array) {
     addCondo(s, c);
     if (!c.zones.length) cOutside++;
   });
-  return { ...s, pOutside, cOutside };
+  data.poles.forEach((po) => {
+    s.poles++;
+    if (!po.zones.length) polesOutside++;
+  });
+  return { ...s, pOutside, cOutside, polesOutside };
 }

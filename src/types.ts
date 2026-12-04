@@ -21,6 +21,8 @@ export interface Region {
   prospects: number[];
   /** Índices de condominios que caen dentro del polígono */
   condos: number[];
+  /** Índices de postes que caen dentro del polígono */
+  poles: number[];
 }
 
 export interface Prospect {
@@ -141,6 +143,7 @@ export interface ZoneStats {
   c: number;
   cc: number;
   otherC: number;
+  poles: number;
   byTipo: Record<string, number>;
 }
 
